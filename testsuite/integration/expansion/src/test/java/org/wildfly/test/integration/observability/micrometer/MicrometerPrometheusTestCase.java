@@ -23,7 +23,7 @@ import org.wildfly.test.integration.observability.JaxRsActivator;
 import org.wildfly.test.integration.observability.setuptask.PrometheusSetupTask;
 import org.wildfly.test.stabilitylevel.StabilityServerSetupSnapshotRestoreTasks;
 
-@ServerSetup({StabilityServerSetupSnapshotRestoreTasks.Community.class, PrometheusSetupTask.class})
+@ServerSetup({StabilityServerSetupSnapshotRestoreTasks.Default.class, PrometheusSetupTask.class})
 public class MicrometerPrometheusTestCase extends BaseMicrometerTest {
 
     @Deployment
