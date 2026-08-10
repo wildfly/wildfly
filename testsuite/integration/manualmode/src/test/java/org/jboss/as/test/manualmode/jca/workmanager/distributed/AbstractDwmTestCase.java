@@ -135,6 +135,9 @@ public abstract class AbstractDwmTestCase {
     }
 
     private void restoreSnapshot(String snapshot) {
+        if (snapshot == null) {
+            return; // setup failed before the snapshot was taken
+        }
         File snapshotFile = new File(snapshot);
         File configurationDir = snapshotFile.getParentFile().getParentFile().getParentFile();
         File standaloneConfiguration = new File(configurationDir, "standalone-ha.xml");
@@ -166,53 +169,43 @@ public abstract class AbstractDwmTestCase {
     @Before
     public void setUp() throws Exception {
 
+        // n.b. if any of the steps fail, JUnit still runs tearDown()
+
         // start server1 and reload it in admin-only
         containerController.start(CONTAINER_0);
-        ModelControllerClient client1 = createClient1();
-        snapshotForServer1 = takeSnapshot(client1);
-        executeReloadAndWaitForCompletionOfServer1(client1, true);
+        try (ModelControllerClient client1 = createClient1()) {
+            snapshotForServer1 = takeSnapshot(client1);
+            executeReloadAndWaitForCompletionOfServer1(client1, true);
 
-        // start server2 and reload it in admin-only
-        containerController.start(CONTAINER_1);
-        ModelControllerClient client2 = createClient2();
-        snapshotForServer2 = takeSnapshot(client2);
-        executeReloadAndWaitForCompletionOfServer2(client2, true);
+            // start server2 and reload it in admin-only
+            containerController.start(CONTAINER_1);
+            try (ModelControllerClient client2 = createClient2()) {
+                snapshotForServer2 = takeSnapshot(client2);
+                executeReloadAndWaitForCompletionOfServer2(client2, true);
 
-        // setup both servers
-        try {
-            setUpServer(client1, CONTAINER_0);
-            setUpServer(client2, CONTAINER_1);
-        } catch (Exception e) {
-            client1.close();
-            client2.close();
-            tearDown();
-            throw e;
+                // setup both servers
+                setUpServer(client1, CONTAINER_0);
+                setUpServer(client2, CONTAINER_1);
+
+                // reload servers in normal mode
+                executeReloadAndWaitForCompletionOfServer1(client1, false);
+                executeReloadAndWaitForCompletionOfServer2(client2, false);
+
+                // both servers are started and configured
+                assertTrue(containerController.isStarted(CONTAINER_0));
+                assertTrue(containerController.isStarted(CONTAINER_1));
+            }
         }
-
-        // reload servers in normal mode
-        executeReloadAndWaitForCompletionOfServer1(client1, false);
-        executeReloadAndWaitForCompletionOfServer2(client2, false);
-
-        // both servers are started and configured
-        assertTrue(containerController.isStarted(CONTAINER_0));
-        assertTrue(containerController.isStarted(CONTAINER_1));
-        client1.close();
-        client2.close();
 
         // now deploy the Jakarta Enterprise Beans
         deployer.deploy(DEPLOYMENT_0);
         deployer.deploy(DEPLOYMENT_1);
 
         // set up Jakarta Enterprise Beans proxies
-        try {
-            server1Proxy = lookupAdminObject(TestSuiteEnvironment.getServerAddress(), "8080");
-            server2Proxy = lookupAdminObject(TestSuiteEnvironment.getServerAddressNode1(), "8180");
-            Assert.assertNotNull(server1Proxy);
-            Assert.assertNotNull(server2Proxy);
-        } catch (Throwable e) {
-            tearDown();
-            throw e;
-        }
+        server1Proxy = lookupAdminObject(TestSuiteEnvironment.getServerAddress(), "8080");
+        server2Proxy = lookupAdminObject(TestSuiteEnvironment.getServerAddressNode1(), "8180");
+        Assert.assertNotNull(server1Proxy);
+        Assert.assertNotNull(server2Proxy);
     }
 
     @After
@@ -305,10 +298,7 @@ public abstract class AbstractDwmTestCase {
         return setUpSelector;
     }
 
-    @SuppressWarnings("unused")
-    private void setUpServer(ModelControllerClient client ,String containerId) throws IOException {
-        ModelControllerClient mcc = CONTAINER_0.equals(containerId) ? createClient1() : createClient2();
-
+    private void setUpServer(ModelControllerClient client, String containerId) throws IOException {
         log.debugf("Setting up Policy/Selector: %s/%s on server %s", getPolicy(), getSelector(), containerId);
         ModelNode addBasicDwm = addBasicDwm();
         ModelNode setUpPolicy = setUpPolicy(getPolicy());
@@ -321,13 +311,11 @@ public abstract class AbstractDwmTestCase {
             operationList.add(setUpPolicyOptions);
         }
         ModelNode compositeOp = ModelUtil.createCompositeNode(operationList.toArray(new ModelNode[1]));
-        ModelNode result = mcc.execute(compositeOp);
+        ModelNode result = client.execute(compositeOp);
         log.debugf("Setting up DWM on server %s: %s", containerId, result);
 
-        result = mcc.execute(setUpCustomContext());
+        result = client.execute(setUpCustomContext());
         log.debugf("Setting up CustomContext on server %s: %s", containerId, result);
-
-        mcc.close();
     }
 
     // --------------------------------------------------------------------------------

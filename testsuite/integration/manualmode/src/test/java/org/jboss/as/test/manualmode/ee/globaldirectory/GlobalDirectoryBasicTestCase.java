@@ -111,12 +111,25 @@ public class GlobalDirectoryBasicTestCase {
 
     @After
     public void tearDown() throws Exception {
-        deployer.undeploy(DEPLOYMENT_WAR);
-        deployer.undeploy(DEPLOYMENT_EAR);
+        try {
+            deployer.undeploy(DEPLOYMENT_WAR);
+            deployer.undeploy(DEPLOYMENT_EAR);
 
-        tearDown(managementClient);
-        controller.stop(DEFAULT_JBOSSAS);
-        FileUtils.deleteDirectory(globalDirectoryPath.toFile());
+            if (managementClient != null) {
+                tearDown(managementClient);
+            }
+        } finally {
+            try {
+                if (managementClient != null) {
+                    managementClient.close();
+                }
+            } finally {
+                controller.stop(DEFAULT_JBOSSAS);
+                if (globalDirectoryPath != null) {
+                    FileUtils.deleteDirectory(globalDirectoryPath.toFile());
+                }
+            }
+        }
     }
 
     @Test
