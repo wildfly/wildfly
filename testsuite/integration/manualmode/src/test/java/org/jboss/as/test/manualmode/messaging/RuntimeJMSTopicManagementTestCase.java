@@ -83,68 +83,68 @@ public class RuntimeJMSTopicManagementTestCase {
         if (!container.isStarted(DEFAULT_FULL_JBOSSAS)) {
             container.start(DEFAULT_FULL_JBOSSAS);
         }
-        InitialContext remoteContext = createJNDIContext();
-        ManagementClient managementClient = createManagementClient();
-        JMSOperations adminSupport = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
-        adminSupport.createJmsTopic(getTopicName(), EXPORTED_PREFIX + getTopicJndiName());
-        addSecuritySettings(adminSupport);
-        assertFalse("Topic should be running", isTopicPaused(managementClient));
-        ConnectionFactory cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
-        Topic topic = (Topic) remoteContext.lookup(getTopicJndiName());
-
         final String subscriptionName = "pauseJMSTopicPersisted";
-        try (Connection conn = cf.createConnection("guest", "guest")) {
-            conn.setClientID("sender");
-            try (Session session = conn.createSession(false, AUTO_ACKNOWLEDGE)) {
-                conn.start();
-                try (Connection consumerConn = cf.createConnection("guest", "guest")) {
-                    consumerConn.setClientID("consumer");
-                    try (Session consumerSession = consumerConn.createSession(false, AUTO_ACKNOWLEDGE)) {
-                        consumerConn.start();
-                        TopicSubscriber consumer = consumerSession.createDurableSubscriber(topic, subscriptionName);
-                        pauseTopic(managementClient, true);
-                        MessageProducer producer = session.createProducer(topic);
-                        producer.send(session.createTextMessage("A"));
+        InitialContext remoteContext = createJNDIContext();
+        try (ManagementClient managementClient = createManagementClient()) {
+            JMSOperations adminSupport = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+            adminSupport.createJmsTopic(getTopicName(), EXPORTED_PREFIX + getTopicJndiName());
+            addSecuritySettings(adminSupport);
+            assertFalse("Topic should be running", isTopicPaused(managementClient));
+            ConnectionFactory cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
+            Topic topic = (Topic) remoteContext.lookup(getTopicJndiName());
 
-                        TextMessage message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
-                        Assert.assertNull("The message was received by the consumer, this is wrong as the connection is paused", message);
-                        Assert.assertEquals(1, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
+            try (Connection conn = cf.createConnection("guest", "guest")) {
+                conn.setClientID("sender");
+                try (Session session = conn.createSession(false, AUTO_ACKNOWLEDGE)) {
+                    conn.start();
+                    try (Connection consumerConn = cf.createConnection("guest", "guest")) {
+                        consumerConn.setClientID("consumer");
+                        try (Session consumerSession = consumerConn.createSession(false, AUTO_ACKNOWLEDGE)) {
+                            consumerConn.start();
+                            TopicSubscriber consumer = consumerSession.createDurableSubscriber(topic, subscriptionName);
+                            pauseTopic(managementClient, true);
+                            MessageProducer producer = session.createProducer(topic);
+                            producer.send(session.createTextMessage("A"));
+
+                            TextMessage message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
+                            Assert.assertNull("The message was received by the consumer, this is wrong as the connection is paused", message);
+                            Assert.assertEquals(1, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
+                        }
                     }
                 }
             }
+            adminSupport.close();
         }
-        adminSupport.close();
-        managementClient.close();
         remoteContext.close();
         container.stop(DEFAULT_FULL_JBOSSAS);
 
         container.start(DEFAULT_FULL_JBOSSAS);
         remoteContext = createJNDIContext();
-        managementClient = createManagementClient();
-        assertTrue("Topic should be paused", isTopicPaused(managementClient));
-        cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
-        topic = (Topic) remoteContext.lookup(getTopicJndiName());
-        try (Connection consumerConn = cf.createConnection("guest", "guest")) {
-            consumerConn.setClientID("consumer");
-            try (Session consumerSession = consumerConn.createSession(false, AUTO_ACKNOWLEDGE);) {
-                consumerConn.start();
-                TopicSubscriber consumer = consumerSession.createDurableSubscriber(topic, subscriptionName);
-                TextMessage message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
-                Assert.assertNull("The message was received by the consumer, this is wrong as the connection is paused", message);
-                Assert.assertEquals(1, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
-                resumeTopic(managementClient);
-                assertFalse("Topic should be running", isTopicPaused(managementClient));
-                message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
-                Assert.assertNotNull("The message was not received by the consumer, this is wrong as the connection is resumed", message);
-                Assert.assertEquals("A", message.getText());
-                Thread.sleep(TimeoutUtil.adjust(500));
-                Assert.assertEquals(0, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
+        try (ManagementClient managementClient = createManagementClient()) {
+            assertTrue("Topic should be paused", isTopicPaused(managementClient));
+            ConnectionFactory cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
+            Topic topic = (Topic) remoteContext.lookup(getTopicJndiName());
+            try (Connection consumerConn = cf.createConnection("guest", "guest")) {
+                consumerConn.setClientID("consumer");
+                try (Session consumerSession = consumerConn.createSession(false, AUTO_ACKNOWLEDGE);) {
+                    consumerConn.start();
+                    TopicSubscriber consumer = consumerSession.createDurableSubscriber(topic, subscriptionName);
+                    TextMessage message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
+                    Assert.assertNull("The message was received by the consumer, this is wrong as the connection is paused", message);
+                    Assert.assertEquals(1, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
+                    resumeTopic(managementClient);
+                    assertFalse("Topic should be running", isTopicPaused(managementClient));
+                    message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
+                    Assert.assertNotNull("The message was not received by the consumer, this is wrong as the connection is resumed", message);
+                    Assert.assertEquals("A", message.getText());
+                    Thread.sleep(TimeoutUtil.adjust(500));
+                    Assert.assertEquals(0, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
+                }
             }
+            JMSOperations adminSupport = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+            adminSupport.removeJmsTopic(getTopicName());
+            adminSupport.close();
         }
-        adminSupport = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
-        adminSupport.removeJmsTopic(getTopicName());
-        adminSupport.close();
-        managementClient.close();
         remoteContext.close();
         container.stop(DEFAULT_FULL_JBOSSAS);
     }
@@ -168,65 +168,65 @@ public class RuntimeJMSTopicManagementTestCase {
         if (!container.isStarted(DEFAULT_FULL_JBOSSAS)) {
             container.start(DEFAULT_FULL_JBOSSAS);
         }
-        InitialContext remoteContext = createJNDIContext();
-        ManagementClient managementClient = createManagementClient();
-        JMSOperations adminSupport = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
-        adminSupport.createJmsTopic(getTopicName(), EXPORTED_PREFIX + getTopicJndiName());
-        addSecuritySettings(adminSupport);
-        assertFalse("Topic should be running", isTopicPaused(managementClient));
-        ConnectionFactory cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
-        Topic topic = (Topic) remoteContext.lookup(getTopicJndiName());
-
         final String subscriptionName = "pauseJMSTopic";
-        try (Connection conn = cf.createConnection("guest", "guest")) {
-            conn.setClientID("sender");
-            try (Session session = conn.createSession(false, AUTO_ACKNOWLEDGE)) {
-                conn.start();
-                try (Connection consumerConn = cf.createConnection("guest", "guest")) {
-                    consumerConn.setClientID("consumer");
-                    try (Session consumerSession = consumerConn.createSession(false, AUTO_ACKNOWLEDGE)) {
-                        consumerConn.start();
-                        TopicSubscriber consumer = consumerSession.createDurableSubscriber(topic, subscriptionName);
-                        pauseTopic(managementClient, false);
-                        MessageProducer producer = session.createProducer(topic);
-                        producer.send(session.createTextMessage("A"));
+        InitialContext remoteContext = createJNDIContext();
+        try (ManagementClient managementClient = createManagementClient()) {
+            JMSOperations adminSupport = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+            adminSupport.createJmsTopic(getTopicName(), EXPORTED_PREFIX + getTopicJndiName());
+            addSecuritySettings(adminSupport);
+            assertFalse("Topic should be running", isTopicPaused(managementClient));
+            ConnectionFactory cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
+            Topic topic = (Topic) remoteContext.lookup(getTopicJndiName());
 
-                        TextMessage message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
-                        Assert.assertNull("The message was received by the consumer, this is wrong as the connection is paused", message);
-                        Assert.assertEquals(1, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
-                        consumer.close();
-                        producer.close();
+            try (Connection conn = cf.createConnection("guest", "guest")) {
+                conn.setClientID("sender");
+                try (Session session = conn.createSession(false, AUTO_ACKNOWLEDGE)) {
+                    conn.start();
+                    try (Connection consumerConn = cf.createConnection("guest", "guest")) {
+                        consumerConn.setClientID("consumer");
+                        try (Session consumerSession = consumerConn.createSession(false, AUTO_ACKNOWLEDGE)) {
+                            consumerConn.start();
+                            TopicSubscriber consumer = consumerSession.createDurableSubscriber(topic, subscriptionName);
+                            pauseTopic(managementClient, false);
+                            MessageProducer producer = session.createProducer(topic);
+                            producer.send(session.createTextMessage("A"));
+
+                            TextMessage message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
+                            Assert.assertNull("The message was received by the consumer, this is wrong as the connection is paused", message);
+                            Assert.assertEquals(1, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
+                            consumer.close();
+                            producer.close();
+                        }
                     }
                 }
             }
+            adminSupport.close();
         }
-        adminSupport.close();
-        managementClient.close();
         remoteContext.close();
         container.stop(DEFAULT_FULL_JBOSSAS);
 
         container.start(DEFAULT_FULL_JBOSSAS);
         remoteContext = createJNDIContext();
-        managementClient = createManagementClient();
-        assertFalse("Topic should be running", isTopicPaused(managementClient));
-        cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
-        topic = (Topic) remoteContext.lookup(getTopicJndiName());
-        try (Connection consumerConn = cf.createConnection("guest", "guest")) {
-            consumerConn.setClientID("consumer");
-            try (Session consumerSession = consumerConn.createSession(false, AUTO_ACKNOWLEDGE);) {
-                consumerConn.start();
-                TopicSubscriber consumer = consumerSession.createDurableSubscriber(topic, subscriptionName);
-                TextMessage message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
-                Assert.assertNotNull("The message was not received by the consumer, this is wrong as the connection is resumed", message);
-                Assert.assertEquals("A", message.getText());
-                Thread.sleep(TimeoutUtil.adjust(500));
-                Assert.assertEquals(0, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
+        try (ManagementClient managementClient = createManagementClient()) {
+            assertFalse("Topic should be running", isTopicPaused(managementClient));
+            ConnectionFactory cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
+            Topic topic = (Topic) remoteContext.lookup(getTopicJndiName());
+            try (Connection consumerConn = cf.createConnection("guest", "guest")) {
+                consumerConn.setClientID("consumer");
+                try (Session consumerSession = consumerConn.createSession(false, AUTO_ACKNOWLEDGE);) {
+                    consumerConn.start();
+                    TopicSubscriber consumer = consumerSession.createDurableSubscriber(topic, subscriptionName);
+                    TextMessage message = (TextMessage) consumer.receive(TimeoutUtil.adjust(500));
+                    Assert.assertNotNull("The message was not received by the consumer, this is wrong as the connection is resumed", message);
+                    Assert.assertEquals("A", message.getText());
+                    Thread.sleep(TimeoutUtil.adjust(500));
+                    Assert.assertEquals(0, countMessageSubscriptions(managementClient, consumerConn.getClientID(), subscriptionName));
+                }
             }
+            JMSOperations adminSupport = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+            adminSupport.removeJmsTopic(getTopicName());
+            adminSupport.close();
         }
-        adminSupport = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
-        adminSupport.removeJmsTopic(getTopicName());
-        adminSupport.close();
-        managementClient.close();
         remoteContext.close();
         container.stop(DEFAULT_FULL_JBOSSAS);
     }

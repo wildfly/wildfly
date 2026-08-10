@@ -67,15 +67,20 @@ public class NetworkHealthTestCase {
 
     @After
     public void tearDown() throws Exception {
-        try {
-            JMSOperations jmsOperations = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
-            revertTestChanges(jmsOperations.getServerAddress());
-        } catch (Exception e) {
-            // don't fail, let's try to do the rest of cleanup
-            log.warn("Failed to revert test changes", e);
+        if (managementClient != null) {
+            try {
+                try {
+                    JMSOperations jmsOperations = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+                    revertTestChanges(jmsOperations.getServerAddress());
+                } catch (Exception e) {
+                    // don't fail, let's try to do the rest of cleanup
+                    log.warn("Failed to revert test changes", e);
+                }
+                loggerSetup.tearDown(managementClient, DEFAULT_FULL_JBOSSAS);
+            } finally {
+                managementClient.close();
+            }
         }
-        loggerSetup.tearDown(managementClient, DEFAULT_FULL_JBOSSAS);
-        managementClient.close();
         container.stop(DEFAULT_FULL_JBOSSAS);
     }
 
