@@ -97,7 +97,7 @@ public class WildFlyPrometheusRegistry extends PrometheusMeterRegistry implement
     }
 
     /** Removes denied model datapoints while preserving all other metric families. */
-    private static MetricSnapshots filterDeniedSeries(MetricSnapshots snapshots, Set<Meter.Id> deniedMeters) {
+    static MetricSnapshots filterDeniedSeries(MetricSnapshots snapshots, Set<Meter.Id> deniedMeters) {
         if (deniedMeters.isEmpty()) {
             return snapshots;
         }
@@ -109,7 +109,9 @@ public class WildFlyPrometheusRegistry extends PrometheusMeterRegistry implement
             if (snapshot instanceof GaugeSnapshot gauge) {
                 List<GaugeDataPointSnapshot> datapoints = gauge.getDataPoints().stream()
                         .filter(datapoint -> !deniedSeries.contains(
-                                MetricSeries.from(snapshot.getMetadata().getName(), datapoint.getLabels())))
+                                // deniedSeries is populated using MetricSeries.from(Meter.Id) which creates names using PrometheusNamingConvention,
+                                // so to properly match we use getPrometheusName here
+                                MetricSeries.from(snapshot.getMetadata().getPrometheusName(), datapoint.getLabels())))
                         .toList();
                 if (!datapoints.isEmpty()) {
                     filtered.add(new GaugeSnapshot(gauge.getMetadata(), datapoints));
@@ -117,7 +119,9 @@ public class WildFlyPrometheusRegistry extends PrometheusMeterRegistry implement
             } else if (snapshot instanceof CounterSnapshot counter) {
                 List<CounterDataPointSnapshot> datapoints = counter.getDataPoints().stream()
                         .filter(datapoint -> !deniedSeries.contains(
-                                MetricSeries.from(snapshot.getMetadata().getName(), datapoint.getLabels())))
+                                // deniedSeries is populated using MetricSeries.from(Meter.Id) which creates names using PrometheusNamingConvention,
+                                // so to properly match we use getPrometheusName here
+                                MetricSeries.from(snapshot.getMetadata().getPrometheusName(), datapoint.getLabels())))
                         .toList();
                 if (!datapoints.isEmpty()) {
                     filtered.add(new CounterSnapshot(counter.getMetadata(), datapoints));
