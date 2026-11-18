@@ -86,4 +86,11 @@ public interface MicrometerExtensionLogger extends BasicLogger {
     @LogMessage(level = INFO)
     @Message(id = 16, value = "Unable to collect metrics for resource %s after %d attempts%s.")
     void unableToCollectMetrics(PathAddress address, int attempts, String failure);
+
+    @Message(id = 17, value = "Metric scrape contexts must be closed in reverse order")
+    IllegalStateException mustCloseScrapeContextsInReverseOrder();
+
+    /** Creates the exception raised when a scrape context crosses its owner thread boundary. */
+    @Message(id = 18, value = "Metric scrape context used by a different thread")
+    IllegalStateException scrapeContextUsedByDifferentThread();
 }
