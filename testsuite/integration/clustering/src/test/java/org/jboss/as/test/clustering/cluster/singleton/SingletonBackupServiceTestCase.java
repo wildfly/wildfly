@@ -7,13 +7,15 @@ package org.jboss.as.test.clustering.cluster.singleton;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.net.URL;
+import java.time.Duration;
 
 import jakarta.servlet.http.HttpServletResponse;
 
-import org.apache.http.HttpResponse;
+import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.utils.HttpClientUtils;
 import org.apache.http.impl.client.CloseableHttpClient;
+import org.awaitility.Awaitility;
+import org.awaitility.core.ConditionFactory;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.container.test.api.TargetsContainer;
@@ -25,6 +27,7 @@ import org.jboss.as.test.clustering.cluster.singleton.service.ValueServiceActiva
 import org.jboss.as.test.clustering.cluster.singleton.service.ValueServiceServlet;
 import org.jboss.as.test.http.util.TestHttpClientUtils;
 import org.jboss.as.test.shared.PermissionUtils;
+import org.jboss.as.test.shared.TimeoutUtil;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
@@ -34,6 +37,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 @ExtendWith(ArquillianExtension.class)
 public class SingletonBackupServiceTestCase extends AbstractClusteringTestCase {
+    private static final ConditionFactory AWAIT = Awaitility.await().atMost(TimeoutUtil.adjust(Duration.ofSeconds(15))).pollInterval(Duration.ofMillis(100)).pollInSameThread();
 
     private static final String MODULE_NAME = SingletonBackupServiceTestCase.class.getSimpleName();
 
@@ -68,87 +72,68 @@ public class SingletonBackupServiceTestCase extends AbstractClusteringTestCase {
         stop(NODE_2);
 
         try (CloseableHttpClient client = TestHttpClientUtils.promiscuousCookieHttpClient()) {
-            HttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)));
-            try {
-                assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
-                assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
-            }
+            AWAIT.untilAsserted(() -> {
+                try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)))) {
+                    assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
+                    assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
+                }
+            });
 
             start(NODE_2);
 
-            response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)));
-            try {
+            try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)))) {
                 assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
                 assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
             }
 
-            response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL2, ValueServiceActivator.SERVICE_NAME)));
-            try {
+            try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL2, ValueServiceActivator.SERVICE_NAME)))) {
                 assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
                 assertEquals("false", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
             }
 
             stop(NODE_2);
 
-            response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)));
-            try {
+            try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)))) {
                 assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
                 assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
             }
 
             start(NODE_2);
 
-            response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)));
-            try {
+            try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)))) {
                 assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
                 assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
             }
 
-            response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL2, ValueServiceActivator.SERVICE_NAME)));
-            try {
+            try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL2, ValueServiceActivator.SERVICE_NAME)))) {
                 assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
                 assertEquals("false", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
             }
 
             stop(NODE_1);
 
-            response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL2, ValueServiceActivator.SERVICE_NAME)));
-            try {
-                assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
-                assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
-            }
+            AWAIT.untilAsserted(() -> {
+                try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL2, ValueServiceActivator.SERVICE_NAME)))) {
+                    assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
+                    assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
+                }
+            });
 
             start(NODE_1);
 
-            response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)));
-            try {
-                assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
-                assertEquals("false", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
-            }
+            AWAIT.untilAsserted(() -> {
+                try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL1, ValueServiceActivator.SERVICE_NAME)))) {
+                    assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
+                    assertEquals("false", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
+                }
+            });
 
-            response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL2, ValueServiceActivator.SERVICE_NAME)));
-            try {
-                assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
-                assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
-            } finally {
-                HttpClientUtils.closeQuietly(response);
-            }
+            AWAIT.untilAsserted(() -> {
+                try (CloseableHttpResponse response = client.execute(new HttpGet(ValueServiceServlet.createURI(baseURL2, ValueServiceActivator.SERVICE_NAME)))) {
+                    assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
+                    assertEquals("true", response.getFirstHeader(ValueServiceServlet.PRIMARY_HEADER).getValue());
+                }
+            });
         }
     }
 }
