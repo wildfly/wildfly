@@ -52,12 +52,13 @@ public class StatefulEJBRemoteHomeRuntimeNameTestCase extends AbstractRuntimeTes
     private static final String DEPLOYMENT_NAME = DEPLOYMENT_MODULE_NAME + ".ear";
     private static final String SUB_DEPLOYMENT_MODULE_NAME = "ejb";
     private static final String SUB_DEPLOYMENT_NAME = SUB_DEPLOYMENT_MODULE_NAME + ".jar";
-    private static ModelControllerClient controllerClient = TestSuiteEnvironment.createModelControllerClient();
+    private static ModelControllerClient controllerClient;
 
     private static InitialContext context;
 
     @BeforeClass
     public static void setup() throws Exception {
+        controllerClient = TestSuiteEnvironment.createModelControllerClient();
         context = getInitialContext();
         JavaArchive ejbJar = ShrinkWrap.create(JavaArchive.class, SUB_DEPLOYMENT_NAME);
         ejbJar.addPackage(BEAN_PACKAGE);
@@ -93,6 +94,9 @@ public class StatefulEJBRemoteHomeRuntimeNameTestCase extends AbstractRuntimeTes
     @AfterClass
     public static void tearDown() throws Exception {
         safeClose(context);
+        if (controllerClient == null) {
+            return; // setup failed before the client was created
+        }
         try {
             ModelNode result = controllerClient.execute(composite(
                     undeploy(DEPLOYMENT_NAME),
@@ -103,6 +107,7 @@ public class StatefulEJBRemoteHomeRuntimeNameTestCase extends AbstractRuntimeTes
             Assert.assertTrue("Failed to undeploy: " + result, Operations.isSuccessfulOutcome(result));
         } finally {
             controllerClient.close();
+            controllerClient = null;
         }
     }
 
