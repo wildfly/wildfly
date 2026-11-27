@@ -36,10 +36,11 @@ public class StatelessEJBRuntimeNameTestCase extends AbstractRuntimeTestCase {
     private static final String RT_NAME = "nooma-nooma4-"+EJB_TYPE+".ear";
     private static final String DEPLOYMENT_NAME = "test4-"+EJB_TYPE+"-test.ear";
     private static final String SUB_DEPLOYMENT_NAME = "ejb.jar";
-    private static ModelControllerClient controllerClient = TestSuiteEnvironment.createModelControllerClient();
+    private static ModelControllerClient controllerClient;
 
     @BeforeClass
     public static void setup() throws Exception {
+        controllerClient = TestSuiteEnvironment.createModelControllerClient();
 
         JavaArchive ejbJar = ShrinkWrap.create(JavaArchive.class, SUB_DEPLOYMENT_NAME);
         ejbJar.addPackage(BEAN_PACKAGE);
@@ -73,6 +74,9 @@ public class StatelessEJBRuntimeNameTestCase extends AbstractRuntimeTestCase {
 
     @AfterClass
     public static void tearDown() throws Exception {
+        if (controllerClient == null) {
+            return; // setup failed before the client was created
+        }
         try {
             ModelNode result = controllerClient.execute(composite(
                     undeploy(DEPLOYMENT_NAME),
@@ -82,6 +86,7 @@ public class StatelessEJBRuntimeNameTestCase extends AbstractRuntimeTestCase {
             Assert.assertTrue("Failed to undeploy: " + result, Operations.isSuccessfulOutcome(result));
         } finally {
             controllerClient.close();
+            controllerClient = null;
         }
     }
 
