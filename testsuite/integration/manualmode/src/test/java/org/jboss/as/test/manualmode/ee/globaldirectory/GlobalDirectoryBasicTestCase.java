@@ -101,7 +101,7 @@ public class GlobalDirectoryBasicTestCase {
         prepareGlobalDirectory();
         controller.start(DEFAULT_JBOSSAS);
 
-        final ModelControllerClient client = TestSuiteEnvironment.getModelControllerClient();
+        final ModelControllerClient client = TestSuiteEnvironment.createModelControllerClient();
         managementClient = new ManagementClient(client, TestSuiteEnvironment.getServerAddress(), TestSuiteEnvironment.getServerPort(), "remote+http");
         setupServer(managementClient);
 
