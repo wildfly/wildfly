@@ -1115,6 +1115,7 @@
                                                 <layer>microprofile-platform</layer>
                                                 <layer>mvc-krazo</layer>
                                                 <layer>vertx</layer>
+                                                <layer>halop</layer>
                                             </layers>
                                             <excluded-layers>
                                                 <layer>jpa-distributed</layer>
@@ -1219,6 +1220,7 @@
                                                 <layer>microprofile-telemetry</layer>
                                                 <layer>mvc-krazo</layer>
                                                 <layer>vertx</layer>
+                                                <layer>halop</layer>
                                             </layers>
                                             <excluded-layers>
                                                 <layer>jpa</layer>

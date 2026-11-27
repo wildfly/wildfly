@@ -2445,6 +2445,7 @@
                                                 <layer>mod_cluster</layer>
                                                 <layer>mvc-krazo</layer>
                                                 <layer>vertx</layer>
+                                                <layer>halop</layer>
                                                 <layer>naming</layer>
                                                 <layer>pojo</layer>
                                                 <layer>remoting</layer>
@@ -2536,6 +2537,7 @@
                                                 <layer>mod_cluster</layer>
                                                 <layer>mvc-krazo</layer>
                                                 <layer>vertx</layer>
+                                                <layer>halop</layer>
                                                 <layer>naming</layer>
                                                 <layer>pojo</layer>
                                                 <layer>remote-activemq</layer>
