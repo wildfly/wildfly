@@ -420,7 +420,7 @@ public class HostExcludesTestCase extends BuildConfigurationTestBase {
                     .asListOrEmpty()
                     .stream()
                     .map(ModelNode::asString)
-                    .collect(Collectors.toList());
+                    .toList();
 
             //check duplicated extensions
             Assert.assertEquals(String.format("There are duplicated extensions declared for %s host-exclude", name),
@@ -500,29 +500,30 @@ public class HostExcludesTestCase extends BuildConfigurationTestBase {
      */
     private Set<String> retrieveAvailableExtensions() throws IOException {
         final Set<String> result = new HashSet<>();
-        LocalModuleLoader ml = new LocalModuleLoader(getModuleRoots());
-        Iterator<String> moduleNames = ml.iterateModules((String) null, true);
-        while (moduleNames.hasNext()) {
-            String moduleName = moduleNames.next();
-            if (moduleName.equals("org.wildfly.extension.elytron.jaas-realm")) {
-                // Temporary workaround until https://issues.redhat.com/browse/WFCORE-6834 gets fixed
-                // org.wildfly.extension.elytron.jaas-realm is not a WildFly extension, so even if it supplies
-                // a META-INF/services/org.jboss.as.controller.Extension file, we should ignore it.
-                continue;
-            }
-            Module module;
-            try {
-                module = ml.loadModule(moduleName);
-                List<Resource> resources = module.getClassLoader().loadResourceLocal("META-INF/services/org.jboss.as.controller.Extension");
-                if (!resources.isEmpty()) {
-                    result.add(moduleName);
+        try (LocalModuleLoader ml = new LocalModuleLoader(getModuleRoots())) {
+            Iterator<String> moduleNames = ml.iterateModules((String) null, true);
+            while (moduleNames.hasNext()) {
+                String moduleName = moduleNames.next();
+                if (moduleName.equals("org.wildfly.extension.elytron.jaas-realm")) {
+                    // Temporary workaround until https://issues.redhat.com/browse/WFCORE-6834 gets fixed
+                    // org.wildfly.extension.elytron.jaas-realm is not a WildFly extension, so even if it supplies
+                    // a META-INF/services/org.jboss.as.controller.Extension file, we should ignore it.
+                    continue;
                 }
-            } catch (ModuleLoadException e) {
-                Logger.getLogger(HostExcludesTestCase.class).warn("Failed to load module " + moduleName +
-                        " to check if it is an extension", e);
+                Module module;
+                try {
+                    module = ml.loadModule(moduleName);
+                    List<Resource> resources = module.getClassLoader().loadResourceLocal("META-INF/services/org.jboss.as.controller.Extension");
+                    if (!resources.isEmpty()) {
+                        result.add(moduleName);
+                    }
+                } catch (ModuleLoadException e) {
+                    Logger.getLogger(HostExcludesTestCase.class).warn("Failed to load module " + moduleName +
+                            " to check if it is an extension", e);
+                }
             }
+            return result;
         }
-        return result;
     }
 
     private static File[] getModuleRoots() throws IOException {
