@@ -62,8 +62,6 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
      */
     protected volatile Map<EJBModuleIdentifier, DeploymentHolder> modules;
     private boolean started;
-    // servers start out suspended; the actual value is established from the activity registry on start()
-    private volatile boolean suspended = true;
 
     public DeploymentRepositoryService(final ServiceDependency<SuspendableActivityRegistrar> activityRegistrarDependency, final ServiceDependency<ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember>> serviceRegistrarDependency) {
         this.activityRegistrarDependency = activityRegistrarDependency;
@@ -80,12 +78,8 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
         SuspendableActivityRegistrar activityRegistrar = this.activityRegistrarDependency.get();
         this.activityRegistration = activityRegistrar.register(this.activity);
 
-        // This service is on-demand, so it may be (re)started at any point in the server lifecycle, including after the
-        // server has already resumed. In that case our activity will never see a resume() callback, so seed the
-        // suspension state from the registry rather than assuming the server is still suspended.
-        this.suspended = activityRegistration.getState() != SuspensionStateProvider.State.RUNNING;
         if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-            EjbLogger.DEPLOYMENT_LOGGER.tracef("DeploymentRepositoryService starting with suspended = %s", this.suspended);
+            EjbLogger.DEPLOYMENT_LOGGER.tracef("DeploymentRepositoryService starting with suspended = %s", isSuspended());
 
         // initialize the map of module identifiers to modules
         modules = Collections.emptyMap();
@@ -131,7 +125,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
 
     // check suspended status
     public boolean isSuspended() {
-        return suspended;
+        return activityRegistration.getState() == SuspensionStateProvider.State.SUSPENDED;
     }
 
     // DeploymentRepository interface
@@ -450,7 +444,6 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
 
             if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                 EjbLogger.DEPLOYMENT_LOGGER.trace("ModuleAvailabilityRegistrarSuspendableActivity: Suspended");
-            suspended = true;
             return SuspendableActivity.COMPLETED;
          }
 
@@ -469,9 +462,6 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
         public CompletionStage<Void> resume(ServerResumeContext context) {
             if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                 EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Resuming (suspended = %s): server resume context: isStarting = %s", isSuspended(), context.isStarting());
-
-            // we are coming out of suspension
-            suspended = false;
 
             // resume should always re-register the deployments - whether starting or post-start
             CompletableFuture<Void> result = new CompletableFuture<>();
@@ -507,7 +497,6 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
                                 }
                             });
                 }
-                suspended = false;
                 return result;
             }
             if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
