@@ -37,7 +37,7 @@ import org.jboss.as.ejb3.remote.DelegatingAssociationImpl;
 import org.jboss.as.ejb3.remote.DeploymentsAssociationService;
 import org.jboss.as.ejb3.remote.EJBRemoteConnectorService;
 import org.jboss.as.ejb3.remote.ModuleAvailabilityRegistrar;
-import org.jboss.as.ejb3.remote.NonClusteredEjbClientServicesProvider;
+import org.jboss.as.ejb3.remote.LocalEjbClientServicesProvider;
 import org.jboss.as.ejb3.remote.http.EJB3RemoteHTTPService;
 import org.jboss.as.network.ClientMapping;
 import org.jboss.as.network.ProtocolSocketBinding;
@@ -299,7 +299,7 @@ public class EJB3RemoteServiceAdd extends AbstractBoottimeAddStepHandler {
         }
         // the case where there is no clustering provider at all
         EjbLogger.ROOT_LOGGER.nonClusteredEjbClientServicesProviderInUse();
-        return ServiceDependency.of(NonClusteredEjbClientServicesProvider.INSTANCE);
+        return ServiceDependency.of(LocalEjbClientServicesProvider.INSTANCE);
     }
 
     /**

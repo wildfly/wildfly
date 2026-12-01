@@ -94,11 +94,11 @@ public class LocalEJBDiscoveryProviderService implements Service {
              * Add the locally deployed modules to the cache
              */
             @Override
-            public void modulesAvailable(Map<EJBModuleIdentifier,List<GroupMember>> modules) {
+            public void modulesAvailable(Map<EJBModuleIdentifier,Set<GroupMember>> modules) {
                 synchronized (serviceLock) {
-                    for (Map.Entry<EJBModuleIdentifier, List<GroupMember>> entry : modules.entrySet()) {
+                    for (Map.Entry<EJBModuleIdentifier, Set<GroupMember>> entry : modules.entrySet()) {
                         EJBModuleIdentifier ejbModuleIdentifier = entry.getKey();
-                        List<GroupMember> providers = entry.getValue();
+                        Set<GroupMember> providers = entry.getValue();
                         for (GroupMember provider : providers) {
                             if (provider.getName().equals(ourNodeName)) {
                                 ourModules.add(ejbModuleIdentifier);
@@ -113,11 +113,11 @@ public class LocalEJBDiscoveryProviderService implements Service {
              * Remove the locally undeployed modules from the cache
              */
             @Override
-            public void modulesUnavailable(Map<EJBModuleIdentifier,List<GroupMember>> modules) {
+            public void modulesUnavailable(Map<EJBModuleIdentifier, Set<GroupMember>> modules) {
                 synchronized (serviceLock) {
-                    for (Map.Entry<EJBModuleIdentifier, List<GroupMember>> entry : modules.entrySet()) {
+                    for (Map.Entry<EJBModuleIdentifier, Set<GroupMember>> entry : modules.entrySet()) {
                         EJBModuleIdentifier ejbModuleIdentifier = entry.getKey();
-                        List<GroupMember> providers = entry.getValue();
+                        Set<GroupMember> providers = entry.getValue();
                         for (GroupMember provider : providers) {
                             if (provider.getName().equals(ourNodeName)) {
                                 ourModules.remove(ejbModuleIdentifier);

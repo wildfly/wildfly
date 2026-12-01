@@ -273,6 +273,15 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
         return serviceRegistrar.getProviders(service);
     }
 
+    /**
+     * Return the group member corresponding to this local instance.
+     * @return the group member
+     */
+    @Override
+    public GroupMember getLocalMember() {
+        return serviceRegistrar.getGroup().getLocalMember();
+    }
+
     // ModuleAvailabilityRegistrarListener interface
 
     @Override
@@ -340,8 +349,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
 
             if (!added.isEmpty()) {
                 // some providers were added - create the map
-                List<GroupMember> list = new ArrayList<GroupMember>(added);
-                Map<EJBModuleIdentifier, List<GroupMember>> map = Map.of(moduleId, list);
+                Map<EJBModuleIdentifier, Set<GroupMember>> map = Map.of(moduleId, added);
 
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                     EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarServiceProviderRegistrationListener: Calling modulesAvailable with map = %s", map);
@@ -359,8 +367,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
 
             if (!removed.isEmpty()) {
                 // some providers were removed - create the map
-                List<GroupMember> list = new ArrayList<GroupMember>(removed);
-                Map<EJBModuleIdentifier, List<GroupMember>> map = Map.of(moduleId, list);
+                Map<EJBModuleIdentifier, Set<GroupMember>> map = Map.of(moduleId, removed);
 
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                     EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarServiceProviderRegistrationListener: Calling modulesUnavailable with map = %s", map);
@@ -403,7 +410,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
             if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                 EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Preparing for suspend(suspended = %s): server suspend context: isStarting = %s, isStopping = %s", isSuspended(), context.isStarting(), context.isStopping());
 
-            if (modules.size() != 0) {
+            if (!modules.isEmpty()) {
                 // unregister the service providers we have registered
                 Map<EJBModuleIdentifier, DeploymentHolder> deployedModules = modules;
 
@@ -470,13 +477,14 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
 
             // resume should always re-register the deployments - whether starting or post-start
             CompletableFuture<Void> result = new CompletableFuture<>();
-            // safe to assume that there are no concurrent accesses during resume
-            AtomicInteger count = new AtomicInteger(modules.size());
 
             // case: only register if modules deployed
-            if (count.get() != 0) {
+            if (!modules.isEmpty()) {
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                     EjbLogger.DEPLOYMENT_LOGGER.trace("ModuleAvailabilityRegistrarSuspendableActivity: Processing deployments:");
+
+                // count of modules to resume
+                AtomicInteger count = new AtomicInteger(modules.size());
 
                 // iterate through the locally deployed modules and add registrations to the module availability registrar
                 for (EJBModuleIdentifier moduleId : modules.keySet()) {

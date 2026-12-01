@@ -30,6 +30,11 @@ public interface ModuleAvailabilityRegistrar {
     Set<GroupMember> getProviders(EJBModuleIdentifier service) ;
 
     /*
+     * Returns the local provider corresponding to this instance.
+     */
+    GroupMember getLocalMember() ;
+
+    /*
      * Adds a ModuleAvailabilityRegistrarListener to receive callbacks on module availability-related events.
      */
     void addListener(ModuleAvailabilityRegistrarListener listener);
