@@ -24,14 +24,12 @@ public interface DeploymentRepository {
 
     /**
      * Returns all deployments. These deployments may not be in a started state, i.e. not all components might be ready to receive invocations.
-     *
      * @return all deployments
      */
     Map<EJBModuleIdentifier, ModuleDeployment> getModules();
 
     /**
      * Returns all deployments that are in a started state, i.e. all components are ready to receive invocations.
-     *
      * @return all started deployments
      */
     Map<EJBModuleIdentifier, ModuleDeployment> getStartedModules();
