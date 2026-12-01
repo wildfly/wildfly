@@ -132,9 +132,7 @@ public abstract class LayersTestBase {
      * of the wildfly-ee feature-pack.
      */
     public static final String[] NO_LAYER_STD_EE_LATEST = {
-            // 'community' stability extension so not yet included in "all-layers" installation
-            "org.wildfly.extension.jakarta.data",
-            "jakarta.data.api"
+
     };
 
     /**
@@ -143,9 +141,7 @@ public abstract class LayersTestBase {
      * of the wildfly-ee feature-pack.
      */
     public static final String[] NO_LAYER_STD_EE_LEGACY = {
-            // 'community' stability extension so not yet included in "all-layers" installation
-            // also not included in the default configs. (But it is referenced via org.hibernate)
-            "jakarta.data.api"
+
     };
 
     /**
@@ -275,6 +271,8 @@ public abstract class LayersTestBase {
      * of the wildfly-ee feature-pack.
      */
     public static final String[] NOT_REFERENCED_STD_EE_LEGACY = {
+            // extension not included in the default configs
+            "org.wildfly.extension.jakarta.data",
     };
 
 
@@ -421,7 +419,7 @@ public abstract class LayersTestBase {
     /**
      * Included in the return value of both {@link #getExpectedUnusedInAllLayers()}
      * and {@link #getExpectedUnreferenced()}, but only when testing provisioning
-     * directly from the 'latest' variant of the wildfly-ee feature-pack.
+     * an installation that used the 'latest' variant of the wildfly-ee feature-pack.
      */
     public static final String[] NO_LAYER_OR_REFERENCE_COMMON_EE_LATEST = {
     };
@@ -429,12 +427,9 @@ public abstract class LayersTestBase {
     /**
      * Included in the return value of both {@link #getExpectedUnusedInAllLayers()}
      * and {@link #getExpectedUnreferenced()}, but only when testing provisioning
-     * directly from the 'legacy' variant of the wildfly-ee feature-pack.
+     * an installation that used the 'legacy' variant of the wildfly-ee feature-pack.
      */
     public static final String[] NO_LAYER_OR_REFERENCE_COMMON_EE_LEGACY = {
-            // 'community' stability extension so not yet included in "all-layers" installation
-            // also not included in the default configs
-            "org.wildfly.extension.jakarta.data",
     };
 
     /**
