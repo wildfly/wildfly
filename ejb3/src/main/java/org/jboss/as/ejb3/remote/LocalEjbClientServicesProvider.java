@@ -8,15 +8,16 @@ import java.util.List;
 import java.util.Map;
 
 import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
-import org.jboss.as.controller.ServiceNameFactory;
 import org.jboss.as.network.ClientMapping;
 import org.jboss.as.server.ServerEnvironment;
 import org.wildfly.clustering.ejb.remote.EjbClientServicesProvider;
+import org.wildfly.clustering.function.Runner;
 import org.wildfly.clustering.server.GroupMember;
 import org.wildfly.clustering.server.local.LocalGroup;
 import org.wildfly.clustering.server.local.provider.DefaultLocalServiceProviderRegistrar;
 import org.wildfly.clustering.server.local.registry.LocalRegistry;
 import org.wildfly.clustering.server.provider.ServiceProviderRegistrar;
+import org.wildfly.clustering.server.registry.Registry;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
 import org.wildfly.service.Installer.StartWhen;
 import org.wildfly.subsystem.service.ServiceDependency;
@@ -31,7 +32,7 @@ import org.wildfly.subsystem.service.ServiceInstaller;
  *
  * @author Richard Achmatowicz
  */
-public enum NonClusteredEjbClientServicesProvider implements EjbClientServicesProvider {
+public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider {
     INSTANCE;
 
     private static final String GROUP_NAME = ModelDescriptionConstants.LOCAL;
@@ -50,22 +51,24 @@ public enum NonClusteredEjbClientServicesProvider implements EjbClientServicesPr
 
         return List.of(ServiceInstaller.BlockingBuilder.of(registrar)
                 .provides(MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR)
-                .startWhen(StartWhen.AVAILABLE)
+                .startWhen(StartWhen.REQUIRED)
                 .build());
     }
 
+    @SuppressWarnings("unchecked")
     @Override
     public Iterable<ServiceInstaller> getClientMappingsRegistryServiceInstallers(String connectorName, ServiceDependency<List<ClientMapping>> clientMappings) {
-        ServiceDependency<LocalRegistry<String, List<ClientMapping>>> registry = localGroup()
-                .combine(clientMappings, (group, mappings) ->
-                        LocalRegistry.of(group, Map.entry(group.getLocalMember().getName(), mappings), () -> {}));
+        ServiceDependency<Registry<GroupMember, Object, Object>> registry =
+                ((ServiceDependency<Registry<GroupMember, Object, Object>>)(ServiceDependency<?>)
+                        localGroup().combine(clientMappings, (group, mappings) ->
+                            LocalRegistry.of(group, Map.entry(group.getLocalMember().getName(), mappings), Runner.of())));
 
         // Must be provided beneath the ClusteringServiceDescriptor.REGISTRY base name: EJB3RemoteServiceAdd
         // scans the provided names of each returned installer and aliases any descendant of that base name
         // to EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_REGISTRY/<connectorName>.
         return List.of(ServiceInstaller.BlockingBuilder.of(registry)
-                .provides(ServiceNameFactory.resolveServiceName(ClusteringServiceDescriptor.REGISTRY, GROUP_NAME, connectorName))
-                .startWhen(StartWhen.AVAILABLE)
+                .provides(ClusteringServiceDescriptor.REGISTRY, GROUP_NAME, connectorName)
+                .startWhen(StartWhen.REQUIRED)
                 .build());
     }
 }

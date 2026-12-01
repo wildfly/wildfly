@@ -17,7 +17,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -415,14 +414,14 @@ final class DeploymentsAssociationImpl implements Association, AutoCloseable {
             EjbLogger.DEPLOYMENT_LOGGER.trace("DeploymentsAssociationImpl: Calling registerModuleAvailabilityListener");
 
         final ModuleAvailabilityRegistrarListener listener = new ModuleAvailabilityRegistrarListener() {
-            // TODO: need to fix this referece - came from server environment
-            String currentNode = System.getProperty("jboss.node.name");
+            // get the local group member
+            GroupMember localMember = moduleAvailabilityRegistrar.getLocalMember();
 
             @Override
             public void listenerAdded(final ModuleAvailabilityRegistrar registrar) {
                 List<EJBModuleIdentifier> list = new ArrayList<>();
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: listenerAdded(%s) (repository suspended = %s, modules %s)", currentNode, deploymentRepository.isSuspended(), registrar.getServices());
+                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: listenerAdded(%s) (repository suspended = %s, modules %s)", localMember.getName(), deploymentRepository.isSuspended(), registrar.getServices());
 
                 if (!deploymentRepository.isSuspended()) {
                     if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
@@ -430,9 +429,8 @@ final class DeploymentsAssociationImpl implements Association, AutoCloseable {
 
                     // only send out the initial list if the deployment repository (i.e. the server + clean transaction state) is not in a suspended state
                     for (EJBModuleIdentifier moduleId : moduleAvailabilityRegistrar.getServices()) {
-                        // for each service, add to the list of we are in the providers set
-                        Optional<GroupMember> localProvider = moduleAvailabilityRegistrar.getProviders(moduleId).stream().filter(provider -> (provider.getName().equals(currentNode))).findAny();
-                        if (!localProvider.isEmpty()) {
+                        // for each service, add to the list if we are in the providers set
+                        if (moduleAvailabilityRegistrar.getProviders(moduleId).contains(localMember)) {
                             list.add(moduleId);
                         }
                     }
@@ -444,50 +442,46 @@ final class DeploymentsAssociationImpl implements Association, AutoCloseable {
                         EjbLogger.DEPLOYMENT_LOGGER.trace("ModuleAvailabilityRegistrarListener: Sending empty initial module availability to connecting client: server is suspended");
                 }
                 // when a channel connection request arrives, we must supply a module availability update to complete the request
-                // we set this to true as when a server is suspended, this module availability update may be empty
-                if (true) {
-                    if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                        EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: listenerAdded (%s): sending modules %s to client", currentNode, list);
+                // we execute this unconditionally, as when a server is suspended, this module availability update may be empty
+                if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
+                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: listenerAdded (%s): sending modules %s to client", localMember.getName(), list);
 
-                    EjbLogger.EJB3_INVOCATION_LOGGER.debugf("listenerAdded (%s): sending modules %s to client", currentNode, list);
-                    moduleAvailabilityListener.moduleAvailable(list);
-                }
+                EjbLogger.EJB3_INVOCATION_LOGGER.debugf("listenerAdded (%s): sending modules %s to client", localMember.getName(), list);
+                moduleAvailabilityListener.moduleAvailable(list);
             }
 
             @Override
-            public void modulesAvailable(Map<EJBModuleIdentifier, List<GroupMember>> modules) {
+            public void modulesAvailable(Map<EJBModuleIdentifier, Set<GroupMember>> modules) {
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: modulesAvailable(%s): called, modules %s", currentNode, modules.keySet());
+                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: modulesAvailable(%s): called, modules %s", localMember.getName(), modules.keySet());
                 List<EJBModuleIdentifier> list = new ArrayList<>();
-                for (Map.Entry<EJBModuleIdentifier, List<GroupMember>> entry : modules.entrySet()) {
+                for (Map.Entry<EJBModuleIdentifier, Set<GroupMember>> entry : modules.entrySet()) {
                     EJBModuleIdentifier moduleId = entry.getKey();
-                    Optional<GroupMember> localProvider = entry.getValue().stream().filter(provider -> (provider.getName().equals(currentNode))).findAny();
-                    if (!localProvider.isEmpty()) {
+                    if (entry.getValue().contains(localMember)) {
                         list.add(moduleId);
                     }
                 }
                 if (!list.isEmpty()) {
                     if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                        EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: modulesAvailable(%s): sending modules %s to client", currentNode, list);
+                        EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: modulesAvailable(%s): sending modules %s to client", localMember.getName(), list);
                     moduleAvailabilityListener.moduleAvailable(list);
                 }
             }
 
             @Override
-            public void modulesUnavailable(Map<EJBModuleIdentifier, List<GroupMember>> modules) {
+            public void modulesUnavailable(Map<EJBModuleIdentifier, Set<GroupMember>> modules) {
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: modulesUnavailable(%s): calling with modules %s", currentNode, modules.keySet());
+                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: modulesUnavailable(%s): calling with modules %s", localMember.getName(), modules.keySet());
                 List<EJBModuleIdentifier> list = new ArrayList<>();
-                for (Map.Entry<EJBModuleIdentifier, List<GroupMember>> entry : modules.entrySet()) {
+                for (Map.Entry<EJBModuleIdentifier, Set<GroupMember>> entry : modules.entrySet()) {
                     EJBModuleIdentifier moduleId = entry.getKey();
-                    Optional<GroupMember> localProvider = entry.getValue().stream().filter(provider -> (provider.getName().equals(currentNode))).findAny();
-                    if (!localProvider.isEmpty()) {
+                    if (entry.getValue().contains(localMember)) {
                         list.add(moduleId);
                     }
                 }
                 if (!list.isEmpty()) {
                     if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                        EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: modulesUnavailable(%s): sending modules %s to client", currentNode, list);
+                        EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: modulesUnavailable(%s): sending modules %s to client", localMember.getName(), list);
                     moduleAvailabilityListener.moduleUnavailable(list);
                 }
             }
