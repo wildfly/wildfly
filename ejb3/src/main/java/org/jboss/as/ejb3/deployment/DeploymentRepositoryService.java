@@ -49,12 +49,12 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
     private final ServiceDependency<SuspendableActivityRegistrar> activityRegistrarDependency;
     private final ServiceDependency<ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember>> serviceRegistrarDependency;
 
-    private SuspendableActivityRegistrar activityRegistrar;
+    // read several, written once (MSC threads)
     private SuspendableActivityRegistration activityRegistration;
-    private SuspendableActivity activity;
-    private ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember> serviceRegistrar;
-    private AtomicReference<Registration> globalServiceProviderRegistration = new AtomicReference<>(null);
-
+    // read once, written once (MSC threads)
+    private final SuspendableActivity activity;
+    // read once, written once (MSC threads)
+    private Registration globalServiceProviderRegistration;
     private final List<ModuleAvailabilityRegistrarListener> listeners = new ArrayList<ModuleAvailabilityRegistrarListener>();
 
     /**
@@ -65,7 +65,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
     // servers start out suspended; the actual value is established from the activity registry on start()
     private volatile boolean suspended = true;
 
-    public DeploymentRepositoryService(ServiceDependency<SuspendableActivityRegistrar> activityRegistrarDependency, ServiceDependency<ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember>> serviceRegistrarDependency) {
+    public DeploymentRepositoryService(final ServiceDependency<SuspendableActivityRegistrar> activityRegistrarDependency, final ServiceDependency<ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember>> serviceRegistrarDependency) {
         this.activityRegistrarDependency = activityRegistrarDependency;
         this.serviceRegistrarDependency = serviceRegistrarDependency;
         this.activity = new ModuleAvailabilityRegistrarSuspendableActivity();
@@ -76,11 +76,8 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
         if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
             EjbLogger.DEPLOYMENT_LOGGER.trace("Starting DeploymentRepositoryService");
 
-        // inject the dependencies
-        this.activityRegistrar = this.activityRegistrarDependency.get();
-        this.serviceRegistrar = this.serviceRegistrarDependency.get();
-
         // register as a ServerActivity with the SuspendableActivityRegistrar
+        SuspendableActivityRegistrar activityRegistrar = this.activityRegistrarDependency.get();
         this.activityRegistration = activityRegistrar.register(this.activity);
 
         // This service is on-demand, so it may be (re)started at any point in the server lifecycle, including after the
@@ -95,8 +92,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
 
         // register a global ServiceProviderRegistryListener to receive ServiceProviderRegistry updates
         ModuleAvailabilityRegistrarServiceProviderRegistryListener listener = new ModuleAvailabilityRegistrarServiceProviderRegistryListener(listeners);
-        Registration globalRegistration = serviceRegistrar.register(listener);
-        globalServiceProviderRegistration.compareAndSet(null, globalRegistration);
+        this.globalServiceProviderRegistration = serviceRegistrarDependency.get().register(listener);
 
         // mark this service as started
         started = true;
@@ -108,18 +104,20 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
             EjbLogger.DEPLOYMENT_LOGGER.trace("Stopping DeploymentRepositoryService");
 
         // deregister the global ServiceProviderRegistryListener
-        Registration globalRegistration = globalServiceProviderRegistration.get();
+        Registration globalRegistration = this.globalServiceProviderRegistration;
+        this.globalServiceProviderRegistration = null;
         if (globalRegistration != null) {
             globalRegistration.close();
         }
 
-        // unregister as a server activity with the SuspendableActivityRegistrar
-        activityRegistration.close();
+        // deregister as a server activity with the SuspendableActivityRegistrar
+        SuspendableActivityRegistration activityRegistration = this.activityRegistration;
+        this.activityRegistration = null;
+        if (activityRegistration != null) {
+            activityRegistration.close();
+        }
 
         modules = null;
-
-        this.activityRegistrar = null;
-        this.serviceRegistrar = null;
 
         // mark this service as stopped
         started = false;
@@ -200,7 +198,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
                     EjbLogger.DEPLOYMENT_LOGGER.tracef("Adding registration for moduleId %s to ServiceProviderRegistrar", moduleId);
 
                 // register the moduleId with the ServiceProviderRegistrar
-                ServiceProviderRegistration<EJBModuleIdentifier, GroupMember> registration = serviceRegistrar.register(moduleId);
+                ServiceProviderRegistration<EJBModuleIdentifier, GroupMember> registration = serviceRegistrarDependency.get().register(moduleId);
                 registrationReference.set(registration);
             } else {
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
@@ -257,7 +255,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
     @Override
     public Set<EJBModuleIdentifier> getServices() {
        Set<EJBModuleIdentifier> services = new HashSet<>();
-        for (EJBModuleIdentifier service : serviceRegistrar.getServices()) {
+        for (EJBModuleIdentifier service : serviceRegistrarDependency.get().getServices()) {
             services.add(service);
         }
         return services;
@@ -270,7 +268,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
      */
     @Override
     public Set<GroupMember> getProviders(EJBModuleIdentifier service) {
-        return serviceRegistrar.getProviders(service);
+        return serviceRegistrarDependency.get().getProviders(service);
     }
 
     /**
@@ -279,7 +277,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
      */
     @Override
     public GroupMember getLocalMember() {
-        return serviceRegistrar.getGroup().getLocalMember();
+        return serviceRegistrarDependency.get().getGroup().getLocalMember();
     }
 
     // ModuleAvailabilityRegistrarListener interface
@@ -495,7 +493,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
                     if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                         EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Registering listener for module %s", moduleId);
 
-                    CompletableFuture.supplyAsync(() -> serviceRegistrar.register(moduleId))
+                    CompletableFuture.supplyAsync(() -> serviceRegistrarDependency.get().register(moduleId))
                             .whenComplete((registration, e) -> {
                                 if (e != null) {
                                     result.completeExceptionally(e);
