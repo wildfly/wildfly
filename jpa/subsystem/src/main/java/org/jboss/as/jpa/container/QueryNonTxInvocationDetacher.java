@@ -35,9 +35,9 @@ public abstract class QueryNonTxInvocationDetacher implements Query {
     private static final QueryNonTxInvocationDetacher.Factory FACTORY; static {
         QueryNonTxInvocationDetacher.Factory f;
         if (WildFlySecurityManager.isChecking()) {
-            f = AccessController.doPrivileged((PrivilegedAction<QueryNonTxInvocationDetacher.Factory>) () -> ServiceLoader.load(QueryNonTxInvocationDetacher.Factory.class).iterator().next());
+            f = AccessController.doPrivileged((PrivilegedAction<Factory>) () -> ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next());
         } else {
-            f = ServiceLoader.load(QueryNonTxInvocationDetacher.Factory.class).iterator().next();
+            f = ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next();
         }
         FACTORY = f;
     }

@@ -44,9 +44,9 @@ public abstract class UnsynchronizedEntityManagerWrapper implements EntityManage
     private static final UnsynchronizedEntityManagerWrapper.Factory FACTORY; static {
         UnsynchronizedEntityManagerWrapper.Factory f;
         if (WildFlySecurityManager.isChecking()) {
-            f = AccessController.doPrivileged((PrivilegedAction<UnsynchronizedEntityManagerWrapper.Factory>) () -> ServiceLoader.load(UnsynchronizedEntityManagerWrapper.Factory.class).iterator().next());
+            f = AccessController.doPrivileged((PrivilegedAction<Factory>) () -> ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next());
         } else {
-            f = ServiceLoader.load(UnsynchronizedEntityManagerWrapper.Factory.class).iterator().next();
+            f = ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next();
         }
         FACTORY = f;
     }
