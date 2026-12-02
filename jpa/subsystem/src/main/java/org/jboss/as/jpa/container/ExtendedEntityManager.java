@@ -62,9 +62,9 @@ public abstract class ExtendedEntityManager extends AbstractEntityManager implem
     private static final Factory FACTORY; static {
         Factory f;
         if (WildFlySecurityManager.isChecking()) {
-            f = AccessController.doPrivileged((PrivilegedAction<Factory>) () -> ServiceLoader.load(Factory.class).iterator().next());
+            f = AccessController.doPrivileged((PrivilegedAction<Factory>) () -> ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next());
         } else {
-            f = ServiceLoader.load(Factory.class).iterator().next();
+            f = ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next();
         }
         FACTORY = f;
     }

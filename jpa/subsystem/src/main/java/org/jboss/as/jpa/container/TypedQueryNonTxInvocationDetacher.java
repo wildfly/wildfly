@@ -35,9 +35,9 @@ public abstract class TypedQueryNonTxInvocationDetacher<X> implements TypedQuery
     private static final TypedQueryNonTxInvocationDetacher.Factory FACTORY; static {
         TypedQueryNonTxInvocationDetacher.Factory f;
         if (WildFlySecurityManager.isChecking()) {
-            f = AccessController.doPrivileged((PrivilegedAction<TypedQueryNonTxInvocationDetacher.Factory>) () -> ServiceLoader.load(TypedQueryNonTxInvocationDetacher.Factory.class).iterator().next());
+            f = AccessController.doPrivileged((PrivilegedAction<Factory>) () -> ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next());
         } else {
-            f = ServiceLoader.load(TypedQueryNonTxInvocationDetacher.Factory.class).iterator().next();
+            f = ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next();
         }
         FACTORY = f;
     }

@@ -37,9 +37,9 @@ public abstract class StoredProcedureQueryNonTxInvocationDetacher implements Sto
     private static final StoredProcedureQueryNonTxInvocationDetacher.Factory FACTORY; static {
         StoredProcedureQueryNonTxInvocationDetacher.Factory f;
         if (WildFlySecurityManager.isChecking()) {
-            f = AccessController.doPrivileged((PrivilegedAction<StoredProcedureQueryNonTxInvocationDetacher.Factory>) () -> ServiceLoader.load(StoredProcedureQueryNonTxInvocationDetacher.Factory.class).iterator().next());
+            f = AccessController.doPrivileged((PrivilegedAction<Factory>) () -> ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next());
         } else {
-            f = ServiceLoader.load(StoredProcedureQueryNonTxInvocationDetacher.Factory.class).iterator().next();
+            f = ServiceLoader.load(Factory.class, Factory.class.getClassLoader()).iterator().next();
         }
         FACTORY = f;
     }
