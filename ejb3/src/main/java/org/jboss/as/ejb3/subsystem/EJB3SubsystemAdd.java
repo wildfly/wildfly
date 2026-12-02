@@ -158,6 +158,7 @@ import org.wildfly.common.function.Functions;
 import org.wildfly.discovery.spi.DiscoveryProvider;
 import org.wildfly.iiop.openjdk.rmi.DelegatingStubFactoryFactory;
 import org.wildfly.iiop.openjdk.service.CorbaPOAService;
+import org.wildfly.service.descriptor.NullaryServiceDescriptor;
 import org.wildfly.subsystem.resource.operation.ResourceOperationRuntimeHandler;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
@@ -175,6 +176,9 @@ import org.wildfly.transaction.client.naming.txn.TxnNamingContextFactory;
 class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
 
     private static final String REMOTING_ENDPOINT_CAPABILITY = "org.wildfly.remoting.endpoint";
+
+    // alias for the ServiceProviderRegistrar used by the DeploymentRepository
+    private static NullaryServiceDescriptor<ServiceProviderRegistrar<Object, GroupMember>> MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR = NullaryServiceDescriptor.of("org.wildfly.ejb.remote.module-availability-registrar-service-provider-registrar", (Class<ServiceProviderRegistrar<Object, GroupMember>>) (Class<?>) ServiceProviderRegistrar.class);
 
     private final AtomicReference<String> defaultDistinctName;
     private final AtomicBoolean defaultAllowEjbRegex;
@@ -518,7 +522,7 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
      * - from the distributable-ejb subsystem's EjbClientServiceProvider, if the subsystem is present
      * - from the legacy Infinispan-based provider,LegacyEjbClientServicesProvider, if the subsystem is not present
      *
-     * @param context the curreny OperationContext
+     * @param context the current OperationContext
      * @param ejbSubsystemResource the EJB subsystem resource
      * @param appclient true is this instance is an applclient
      * @throws OperationFailedException
@@ -530,7 +534,7 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
         // service dependencies of the DeploymentRepository
         ServiceDependency<SuspendableActivityRegistrar> activityRegistrar = ServiceDependency.on(SuspendableActivityRegistrar.SERVICE_DESCRIPTOR);
         ServiceDependency<ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember>> serviceProviderRegistrar =
-                ServiceDependency.on(EjbClientServicesProvider.MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR).map(ServiceProviderRegistrar.class::cast);
+                ServiceDependency.on(MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR).map(ServiceProviderRegistrar.class::cast);
 
         // get the service which provides the service installers
         ServiceDependency<EjbClientServicesProvider> ejbClientServicesProvider =
@@ -541,7 +545,7 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
             @Override
             public ServiceController<?> install(RequirementServiceTarget target) {
                 // install the cache-based abstractions
-                for (ServiceInstaller installer : ejbClientServicesProvider.get().getModuleAvailabilityRegistrarServiceInstallers()) {
+                for (ServiceInstaller installer : ejbClientServicesProvider.get().getServiceProviderRegistrarServiceInstallers(MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR)) {
                     ServiceController<?> controller = installer.install(target);
                 }
 

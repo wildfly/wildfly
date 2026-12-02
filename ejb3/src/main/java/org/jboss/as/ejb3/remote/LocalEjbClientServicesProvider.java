@@ -20,6 +20,7 @@ import org.wildfly.clustering.server.provider.ServiceProviderRegistrar;
 import org.wildfly.clustering.server.registry.Registry;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
 import org.wildfly.service.Installer.StartWhen;
+import org.wildfly.service.descriptor.NullaryServiceDescriptor;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
 
@@ -42,19 +43,6 @@ public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider 
                 .map(environment -> LocalGroup.of(GROUP_NAME, environment.getNodeName()));
     }
 
-    @Override
-    public Iterable<ServiceInstaller> getModuleAvailabilityRegistrarServiceInstallers() {
-        @SuppressWarnings("unchecked")
-        ServiceDependency<ServiceProviderRegistrar<Object, GroupMember>> registrar =
-                (ServiceDependency<ServiceProviderRegistrar<Object, GroupMember>>) (ServiceDependency<?>)
-                        localGroup().map(group -> new DefaultLocalServiceProviderRegistrar<>(group));
-
-        return List.of(ServiceInstaller.BlockingBuilder.of(registrar)
-                .provides(MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR)
-                .startWhen(StartWhen.REQUIRED)
-                .build());
-    }
-
     @SuppressWarnings("unchecked")
     @Override
     public Iterable<ServiceInstaller> getClientMappingsRegistryServiceInstallers(String connectorName, ServiceDependency<List<ClientMapping>> clientMappings) {
@@ -68,6 +56,18 @@ public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider 
         // to EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_REGISTRY/<connectorName>.
         return List.of(ServiceInstaller.BlockingBuilder.of(registry)
                 .provides(ClusteringServiceDescriptor.REGISTRY, GROUP_NAME, connectorName)
+                .startWhen(StartWhen.REQUIRED)
+                .build());
+    }
+
+    @Override
+    public <T> Iterable<ServiceInstaller> getServiceProviderRegistrarServiceInstallers(NullaryServiceDescriptor<ServiceProviderRegistrar<T, GroupMember>> descriptor) {
+        ServiceDependency<ServiceProviderRegistrar<T, GroupMember>> registrar =
+                (ServiceDependency<ServiceProviderRegistrar<T, GroupMember>>) (ServiceDependency<?>)
+                        localGroup().map(group -> new DefaultLocalServiceProviderRegistrar<>(group));
+
+        return List.of(ServiceInstaller.BlockingBuilder.of(registrar)
+                .provides(descriptor)
                 .startWhen(StartWhen.REQUIRED)
                 .build());
     }

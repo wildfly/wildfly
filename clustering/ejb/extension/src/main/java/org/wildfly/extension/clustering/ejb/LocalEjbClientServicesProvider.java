@@ -15,6 +15,7 @@ import org.wildfly.clustering.server.provider.ServiceProviderRegistrar;
 import org.wildfly.clustering.server.service.BinaryServiceConfiguration;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
 import org.wildfly.clustering.server.service.FilteredBinaryServiceInstallerProvider;
+import org.wildfly.service.descriptor.NullaryServiceDescriptor;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
 
@@ -32,7 +33,7 @@ public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider 
 
     /**
      * This method sets up the ServiceInstallers for the local variant of the ClientMappingsRegistry abstraction, for
-     * a gien connector and list of ClientMappings instances.
+     * a given connector and list of ClientMappings instances.
      *
      * It makes use of the FilteredBinaryServiceInstallerProvider to service-load the Registry and RegistryFactory
      * clustering abstractions used to support the client mappings registry itself.
@@ -55,15 +56,15 @@ public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider 
     }
 
     /**
-     * This method sets up the ServiceInstallers for the local variant of the ModuleAvailabilityRegistrar abstraction.
+     * This method sets up the ServiceInstallers for the local variant of the ServiceProviderRegistrar abstraction.
 
      * It makes use of the FilteredBinaryServiceInstallerProvider to service-load the ServiceProviderRegistrar
      * clustering abstraction used to support the module availability registrar itself.
 
-     * @return a configured set of ServiceInstaller instances for installing the module availability registrar
+     * @return a configured set of ServiceInstaller instances for installing the service provider registrar
      */
     @Override
-    public Iterable<ServiceInstaller> getModuleAvailabilityRegistrarServiceInstallers() {
+    public <T> Iterable<ServiceInstaller> getServiceProviderRegistrarServiceInstallers(NullaryServiceDescriptor<ServiceProviderRegistrar<T, GroupMember>> descriptor) {
         List<ServiceInstaller> installers = new LinkedList<>();
 
         // create an installer for an instance of ServiceProviderRegistrar to hold module availability information
@@ -71,11 +72,9 @@ public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider 
         new FilteredBinaryServiceInstallerProvider(Set.of(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR)).apply(configuration).forEach(installers::add);
 
         // add an alias service to a well-known name
-        ServiceName aliasServiceName = ServiceName.parse(EjbClientServicesProvider.MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR.getName());
+        ServiceName aliasServiceName = ServiceName.parse(descriptor.getName());
         ServiceDependency<ServiceProviderRegistrar<Object, GroupMember>> serviceProviderRegistry = configuration.getServiceDependency(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR);
         installers.add(ServiceInstaller.builder(serviceProviderRegistry).provides(aliasServiceName).build());
         return installers;
     }
-
-
 }
