@@ -88,7 +88,7 @@ So, _to use Jakarta Data with WildFly you need to configure the generation of th
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.hibernate.orm</groupId>
-                            <artifactId>hibernate-jpamodelgen</artifactId>
+                            <artifactId>hibernate-processor</artifactId>
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
@@ -97,7 +97,7 @@ So, _to use Jakarta Data with WildFly you need to configure the generation of th
     </build>
 ----
 
-Note that there is no version element in the `org.hibernate.orm:hibernate-jpamodelgen` declaration above. You could provide one, but best practice is to control the version in your pom's `dependencyManagement`. Importing the `org.wildfly.bom:wildfly-ee-with-tools` BOM lets you align the version of Hibernate artifacts with what's used in your target WildFly runtime:
+Note that there is no version element in the `org.hibernate.orm:hibernate-processor` declaration above. You could provide one, but best practice is to control the version in your pom's `dependencyManagement`. Importing the `org.wildfly.bom:wildfly-ee-with-tools` BOM lets you align the version of Hibernate artifacts with what's used in your target WildFly runtime:
 
 [source,xml]
 ----
@@ -116,13 +116,15 @@ Note that there is no version element in the `org.hibernate.orm:hibernate-jpamod
     </dependencyManagement>
 ----
 
-WARNING: Some users may have learned to configure Hibernate annotation processing by declaring `org.hibernate.orm:hibernate-jpamodelgen` as a `provided` dependency in their pom. With the Hibernate version used with WildFly, link:https://docs.hibernate.org/orm/6.3/migration-guide/#metamodel-generation[this will likely fail, window=_blank]. Use the `maven-compiler-plugin` configuration approach described above.
+WARNING: Some users may have learned to configure Hibernate annotation processing by declaring Hibernate's annotation processor as a `provided` dependency in their pom. With some versions of Hibernate, link:https://docs.hibernate.org/orm/6.3/migration-guide/#metamodel-generation[this may fail, window=_blank]. Use the `maven-compiler-plugin` configuration approach described above.
 
-If you're using Gradle, you'll need to use `annotationProcessor`:
+If you're using Gradle, use an `annotationProcessor` setting in your `dependencies` section:
 
 [source,groovy]
 ----
-annotationProcessor 'org.hibernate.orm:hibernate-jpamodelgen:6.6.1'
+dependencies {
+    annotationProcessor "org.hibernate.orm:hibernate-jpamodelgen"
+}
 ----
 
 The generated repository implementation classes internally use various Hibernate ORM classes, so to compile the generated code you'll need to add a dependency on Hibernate:
