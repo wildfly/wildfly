@@ -1560,6 +1560,34 @@
                                 </configuration>
                             </execution>
                             <execution>
+                                <id>jakarta-data-provisioning</id>
+                                <goals>
+                                    <goal>provision</goal>
+                                </goals>
+                                <phase>${provisioning.phase}</phase>
+                                <configuration>
+                                    <install-dir>${layers.install.dir}/jakarta-data</install-dir>
+                                    <feature-packs>
+                                        <feature-pack>
+                                            <groupId>${ee.maven.groupId}</groupId>
+                                            <artifactId>${ee.feature.pack.artifactId}</artifactId>
+                                            <version>${ee.maven.version}</version>
+                                            <inherit-configs>false</inherit-configs>
+                                            <inherit-packages>false</inherit-packages>
+                                        </feature-pack>
+                                    </feature-packs>
+                                    <configurations>
+                                        <config>
+                                            <model>standalone</model>
+                                            <name>standalone.xml</name>
+                                            <layers>
+                                                <layer>jakarta-data</layer>
+                                            </layers>
+                                        </config>
+                                    </configurations>
+                                </configuration>
+                            </execution>
+                            <execution>
                                 <id>jaxrs-provisioning</id>
                                 <goals>
                                     <goal>provision</goal>
@@ -2209,6 +2237,7 @@
                                                 <layer>iiop-openjdk</layer>
                                                 <layer>infinispan</layer>
                                                 <layer>io</layer>
+                                                <layer>jakarta-data</layer>
                                                 <layer>jaxrs</layer>
                                                 <layer>jaxrs-server</layer>
                                                 <layer>jdr</layer>
@@ -2300,6 +2329,7 @@
                                                 <layer>iiop-openjdk</layer>
                                                 <layer>infinispan</layer>
                                                 <layer>io</layer>
+                                                <layer>jakarta-data</layer>
                                                 <layer>jaxrs</layer>
                                                 <layer>jaxrs-server</layer>
                                                 <layer>jdr</layer>
@@ -2426,6 +2456,7 @@
                                                 <layer>iiop-openjdk</layer>
                                                 <layer>infinispan</layer>
                                                 <layer>io</layer>
+                                                <layer>jakarta-data</layer>
                                                 <layer>jaxrs</layer>
                                                 <layer>jaxrs-server</layer>
                                                 <layer>jdr</layer>
@@ -2517,6 +2548,7 @@
                                                 <layer>iiop-openjdk</layer>
                                                 <layer>infinispan</layer>
                                                 <layer>io</layer>
+                                                <layer>jakarta-data</layer>
                                                 <layer>jaxrs</layer>
                                                 <layer>jaxrs-server</layer>
                                                 <layer>jdr</layer>
