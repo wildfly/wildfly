@@ -139,42 +139,32 @@ public class MicrometerService {
      * @param attempt the one-based attempt number
      * @return {@code true} when processing is complete, otherwise retry
      */
-    private boolean collectResourceMetrics(ResourceMetricsRetryQueue.PendingResource pendingResource, int attempt) {
+    private synchronized boolean collectResourceMetrics(ResourceMetricsRetryQueue.PendingResource pendingResource, int attempt) {
         PathAddress address = pendingResource.address();
-        ImmutableManagementResourceRegistration registration;
-        MetricRegistration metrics;
-        synchronized (this) {
-            registration = modelRegistration;
-            metrics = modelMetrics;
-        }
-        if (registration == null || metrics == null) {
+
+        if (modelRegistration == null || modelMetrics == null) {
             return true;
         }
         ModelNode result = null;
         try {
             result = discoveryClient.execute(Operations.createReadResourceOperation(address.toModelNode(), true));
         } catch (RuntimeException e) {
-            synchronized (this) {
-                if (resourceMetricsRetryQueue.isPending(pendingResource)) {
-                    lastFailures.put(address, e);
-                }
+            if (resourceMetricsRetryQueue.isPending(pendingResource)) {
+                lastFailures.put(address, e);
             }
         }
         if (result != null && Operations.isSuccessfulOutcome(result)) {
             Resource resource = Resource.Factory.create();
             resource.writeModel(result.get(ModelDescriptionConstants.RESULT));
-            synchronized (this) {
-                if (System.nanoTime() < pendingResource.deadline()
-                        && resourceMetricsRetryQueue.isPending(pendingResource)
-                        && modelRegistration == registration && modelMetrics == metrics) {
-                    micrometerCollector.collectResourceMetrics(resource, registration, address,
-                            Function.identity(), metrics);
-                    lastFailures.remove(address);
-                    return true;
-                }
-                if (resourceMetricsRetryQueue.isPending(pendingResource)) {
-                    lastFailures.remove(address);
-                }
+            if (System.nanoTime() < pendingResource.deadline()
+                    && resourceMetricsRetryQueue.isPending(pendingResource)) {
+                micrometerCollector.collectResourceMetrics(resource, modelRegistration, address,
+                        Function.identity(), modelMetrics);
+                lastFailures.remove(address);
+                return true;
+            }
+            if (resourceMetricsRetryQueue.isPending(pendingResource)) {
+                lastFailures.remove(address);
             }
         }
         return false;
