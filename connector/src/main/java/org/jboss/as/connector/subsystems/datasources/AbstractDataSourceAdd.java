@@ -10,11 +10,9 @@ import static org.jboss.as.connector.logging.ConnectorLogger.SUBSYSTEM_RA_LOGGER
 import static org.jboss.as.connector.subsystems.common.jndi.Constants.JNDI_NAME;
 import static org.jboss.as.connector.subsystems.datasources.Constants.AUTHENTICATION_CONTEXT;
 import static org.jboss.as.connector.subsystems.datasources.Constants.DATASOURCE_DRIVER;
-import static org.jboss.as.connector.subsystems.datasources.Constants.ELYTRON_ENABLED;
 import static org.jboss.as.connector.subsystems.datasources.Constants.ENABLED;
 import static org.jboss.as.connector.subsystems.datasources.Constants.JTA;
 import static org.jboss.as.connector.subsystems.datasources.Constants.RECOVERY_AUTHENTICATION_CONTEXT;
-import static org.jboss.as.connector.subsystems.datasources.Constants.RECOVERY_ELYTRON_ENABLED;
 import static org.jboss.as.connector.subsystems.datasources.Constants.RECOVERY_SECURITY_DOMAIN;
 import static org.jboss.as.connector.subsystems.datasources.Constants.SECURITY_DOMAIN;
 import static org.jboss.as.connector.subsystems.datasources.Constants.STATISTICS_ENABLED;
@@ -60,8 +58,6 @@ import org.jboss.as.naming.service.BinderService;
 import org.jboss.as.naming.service.NamingService;
 import org.jboss.as.server.Services;
 import org.jboss.dmr.ModelNode;
-import org.jboss.jca.common.api.metadata.common.Credential;
-import org.jboss.jca.common.api.metadata.ds.DsSecurity;
 import org.jboss.jca.common.api.validator.ValidateException;
 import org.jboss.jca.core.api.connectionmanager.ccm.CachedConnectionManager;
 import org.jboss.jca.core.api.management.ManagementRepository;
@@ -90,7 +86,6 @@ import org.wildfly.security.credential.source.CredentialSource;
  */
 public abstract class AbstractDataSourceAdd extends AbstractAddStepHandler {
 
-    private static final ServiceName SECURITY_DOMAIN_SERVICE = ServiceName.JBOSS.append("security", "security-domain");
     private static final ServiceName SECURITY_MANAGER_SERVICE = ServiceName.JBOSS.append("security", "simple-security-manager");
     private static final ServiceName SUBJECT_FACTORY_SERVICE = ServiceName.JBOSS.append("security", "subject-factory");
 
@@ -193,41 +188,37 @@ public abstract class AbstractDataSourceAdd extends AbstractAddStepHandler {
         dataSourceServiceBuilder.addDependency(driverServiceName, Driver.class,
                 dataSourceService.getDriverInjector());
 
-         // If the authentication context is defined, add the capability
-         boolean requireLegacySecurity = false;
-        if (ELYTRON_ENABLED.resolveModelAttribute(context, model).asBoolean()) {
-            if (model.hasDefined(AUTHENTICATION_CONTEXT.getName())) {
+        // WFLY-22389: wire authentication-context whenever configured; do not require deprecated elytron-enabled=true
+        boolean requireLegacySecurity = false;
+        if (model.hasDefined(AUTHENTICATION_CONTEXT.getName())) {
+            dataSourceServiceBuilder.addDependency(
+                    context.getCapabilityServiceName(
+                            Capabilities.AUTHENTICATION_CONTEXT_CAPABILITY,
+                            AUTHENTICATION_CONTEXT.resolveModelAttribute(context, model).asString(),
+                            AuthenticationContext.class),
+                    AuthenticationContext.class,
+                    dataSourceService.getAuthenticationContext()
+            );
+        } else {
+            String secDomain = SECURITY_DOMAIN.resolveModelAttribute(context, model).asStringOrNull();
+            requireLegacySecurity = (secDomain != null && secDomain.length() > 0);
+        }
+
+        if (isXa()) {
+            if (model.hasDefined(RECOVERY_AUTHENTICATION_CONTEXT.getName())) {
                 dataSourceServiceBuilder.addDependency(
                         context.getCapabilityServiceName(
                                 Capabilities.AUTHENTICATION_CONTEXT_CAPABILITY,
-                                AUTHENTICATION_CONTEXT.resolveModelAttribute(context, model).asString(),
+                                RECOVERY_AUTHENTICATION_CONTEXT.resolveModelAttribute(context, model).asString(),
                                 AuthenticationContext.class),
                         AuthenticationContext.class,
-                        dataSourceService.getAuthenticationContext()
+                        dataSourceService.getRecoveryAuthenticationContext()
                 );
+            } else if (!requireLegacySecurity) {
+                String secDomain = RECOVERY_SECURITY_DOMAIN.resolveModelAttribute(context, model).asStringOrNull();
+                requireLegacySecurity = (secDomain != null && secDomain.length() > 0);
             }
-        } else {
-            String secDomain = SECURITY_DOMAIN.resolveModelAttribute(context, model).asStringOrNull();
-            requireLegacySecurity = (secDomain != null && secDomain.length() > 0) ;
         }
-
-         if (isXa()) {
-             if (RECOVERY_ELYTRON_ENABLED.resolveModelAttribute(context, model).asBoolean()) {
-                 if (model.hasDefined(RECOVERY_AUTHENTICATION_CONTEXT.getName())) {
-                     dataSourceServiceBuilder.addDependency(
-                             context.getCapabilityServiceName(
-                                     Capabilities.AUTHENTICATION_CONTEXT_CAPABILITY,
-                                     RECOVERY_AUTHENTICATION_CONTEXT.resolveModelAttribute(context, model).asString(),
-                                     AuthenticationContext.class),
-                             AuthenticationContext.class,
-                             dataSourceService.getRecoveryAuthenticationContext()
-                     );
-                 }
-             } else if (!requireLegacySecurity) {
-                 String secDomain = RECOVERY_SECURITY_DOMAIN.resolveModelAttribute(context, model).asStringOrNull();
-                 requireLegacySecurity = (secDomain != null && secDomain.length() > 0);
-             }
-         }
 
          if (requireLegacySecurity) {
              context.setRollbackOnly();
@@ -262,8 +253,6 @@ public abstract class AbstractDataSourceAdd extends AbstractAddStepHandler {
         final ServiceRegistry registry = context.getServiceRegistry(true);
         final List<ServiceName> serviceNames = registry.getServiceNames();
 
-        final boolean elytronEnabled = ELYTRON_ENABLED.resolveModelAttribute(context, model).asBoolean();
-
         final ServiceName dataSourceServiceName = context.getCapabilityServiceName(Capabilities.DATA_SOURCE_CAPABILITY_NAME, dsName, DataSource.class);
         final ServiceController<?> dataSourceController = registry.getService(dataSourceServiceName);
 
@@ -289,24 +278,7 @@ public abstract class AbstractDataSourceAdd extends AbstractAddStepHandler {
             }
             final ServiceName xaDataSourceConfigServiceName = XADataSourceConfigService.SERVICE_NAME_BASE.append(dsName);
             final ServiceBuilder<?> builder = serviceTarget.addService(xaDataSourceConfigServiceName);
-            // add dependency on security domain service if applicable
-            final DsSecurity dsSecurityConfig = dataSourceConfig.getSecurity();
-            if (dsSecurityConfig != null) {
-                final String securityDomainName = dsSecurityConfig.getSecurityDomain();
-                if (!elytronEnabled && securityDomainName != null) {
-                    builder.requires(SECURITY_DOMAIN_SERVICE.append(securityDomainName));
-                }
-            }
-            // add dependency on security domain service if applicable for recovery config
-            if (dataSourceConfig.getRecovery() != null) {
-                final Credential credential = dataSourceConfig.getRecovery().getCredential();
-                if (credential != null) {
-                    final String securityDomainName = credential.getSecurityDomain();
-                    if (!RECOVERY_ELYTRON_ENABLED.resolveModelAttribute(context, model).asBoolean() && securityDomainName != null) {
-                        builder.requires(SECURITY_DOMAIN_SERVICE.append(securityDomainName));
-                    }
-                }
-            }
+            // WFLY-22389: do not require legacy security-domain from getSecurityDomain() (holds auth-context name)
             int propertiesCount = 0;
             final Map<String, Supplier<String>> xaDataSourceProperties = new HashMap<>();
             for (ServiceName name : serviceNames) {
@@ -343,14 +315,7 @@ public abstract class AbstractDataSourceAdd extends AbstractAddStepHandler {
             final ServiceName dataSourceCongServiceName = DataSourceConfigService.SERVICE_NAME_BASE.append(dsName);
 
             final ServiceBuilder<?> builder = serviceTarget.addService(dataSourceCongServiceName);
-            // add dependency on security domain service if applicable
-            final DsSecurity dsSecurityConfig = dataSourceConfig.getSecurity();
-            if (dsSecurityConfig != null) {
-                final String securityDomainName = dsSecurityConfig.getSecurityDomain();
-                if (!elytronEnabled && securityDomainName != null) {
-                    builder.requires(SECURITY_DOMAIN_SERVICE.append(securityDomainName));
-                }
-            }
+            // WFLY-22389: do not require legacy security-domain from getSecurityDomain() (holds auth-context name)
             final Map<String, Supplier<String>> connectionProperties = new HashMap<>();
             for (ServiceName name : serviceNames) {
                 if (dataSourceCongServiceName.append("connection-properties").isParentOf(name)) {
