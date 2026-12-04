@@ -2374,6 +2374,34 @@
                                 </configuration>
                             </execution>
                             <execution>
+                                <id>halop-provisioning</id>
+                                <goals>
+                                    <goal>provision</goal>
+                                </goals>
+                                <phase>${provisioning.phase.preview.only}</phase>
+                                <configuration>
+                                    <install-dir>${layers.install.dir}/halop</install-dir>
+                                    <feature-packs>
+                                        <feature-pack>
+                                            <groupId>${ee.maven.groupId}</groupId>
+                                            <artifactId>wildfly-preview-feature-pack</artifactId>
+                                            <version>${ee.maven.version}</version>
+                                            <inherit-configs>false</inherit-configs>
+                                            <inherit-packages>false</inherit-packages>
+                                        </feature-pack>
+                                    </feature-packs>
+                                    <configurations>
+                                        <config>
+                                            <model>standalone</model>
+                                            <name>standalone.xml</name>
+                                            <layers>
+                                                <layer>halop</layer>
+                                            </layers>
+                                        </config>
+                                    </configurations>
+                                </configuration>
+                            </execution>
+                            <execution>
                                 <id>all-layers-provisioning-full-preview</id>
                                 <goals>
                                     <goal>provision</goal>
@@ -2445,6 +2473,7 @@
                                                 <layer>mod_cluster</layer>
                                                 <layer>mvc-krazo</layer>
                                                 <layer>vertx</layer>
+                                                <layer>halop</layer>
                                                 <layer>naming</layer>
                                                 <layer>pojo</layer>
                                                 <layer>remoting</layer>
@@ -2536,6 +2565,7 @@
                                                 <layer>mod_cluster</layer>
                                                 <layer>mvc-krazo</layer>
                                                 <layer>vertx</layer>
+                                                <layer>halop</layer>
                                                 <layer>naming</layer>
                                                 <layer>pojo</layer>
                                                 <layer>remote-activemq</layer>
