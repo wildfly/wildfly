@@ -100,11 +100,21 @@ public abstract class LocalSessionPassivationTestCase {
                 List<Instant> passivations = response.headers().allValues(SessionOperationServlet.PASSIVATIONS).stream().mapToLong(Long::parseLong).mapToObj(Instant::ofEpochMilli).toList();
                 List<Instant> activations = response.headers().allValues(SessionOperationServlet.ACTIVATIONS).stream().mapToLong(Long::parseLong).mapToObj(Instant::ofEpochMilli).toList();
 
-                assertThat(passivations).hasSize(i);
+                if (this.idleDuration.isZero()) {
+                    // Size-based eviction may passivate an entry again immediately after activation
+                    assertThat(passivations).hasSizeGreaterThanOrEqualTo(i);
+                } else {
+                    assertThat(passivations).hasSize(i);
+                }
                 assertThat(activations).hasSize(i);
 
-                Instant lastPassivation = passivations.get(passivations.size() - 1);
                 Instant lastActivation = activations.get(activations.size() - 1);
+                // Validate against the passivation that preceded the last activation and weed out the rest
+                Instant lastPassivation = assertThat(passivations)
+                        .as("Passivation preceding activation at %s", lastActivation)
+                        .filteredOn(passivation -> !passivation.isAfter(lastActivation))
+                        .last()
+                        .actual();
                 if (activations.size() > 1) {
                     assertThat(lastPassivation).isAfterOrEqualTo(activations.get(activations.size() - 2).plus(this.idleDuration));
                 }
