@@ -43,11 +43,5 @@ public interface ModuleAvailabilityRegistrar {
      * Removes a ModuleAvailabilityRegistrarListener from receiving callbacks on module availability-related events.
      */
     void removeListener(ModuleAvailabilityRegistrarListener listener);
-
-    /*
-     * Indicates of the registrar is suspended or not.
-     */
-    boolean isSuspended() ;
-
 }
 

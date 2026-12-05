@@ -20,8 +20,6 @@ public interface DeploymentRepository {
 
     void remove(EJBModuleIdentifier moduleId);
 
-    boolean isSuspended();
-
     /**
      * Returns all deployments. These deployments may not be in a started state, i.e. not all components might be ready to receive invocations.
      * @return all deployments

@@ -421,25 +421,14 @@ final class DeploymentsAssociationImpl implements Association, AutoCloseable {
             public void listenerAdded(final ModuleAvailabilityRegistrar registrar) {
                 List<EJBModuleIdentifier> list = new ArrayList<>();
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: listenerAdded(%s) (repository suspended = %s, modules %s)", localMember.getName(), deploymentRepository.isSuspended(), registrar.getServices());
+                    EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarListener: calling listenerAdded(%s) (modules %s)", localMember.getName(), registrar.getServices());
 
-                if (!deploymentRepository.isSuspended()) {
-                    if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                        EjbLogger.DEPLOYMENT_LOGGER.trace("ModuleAvailabilityRegistrarListener: Contacting registrar for services");
-
-                    // only send out the initial list if the deployment repository (i.e. the server + clean transaction state) is not in a suspended state
-                    for (EJBModuleIdentifier moduleId : moduleAvailabilityRegistrar.getServices()) {
-                        // for each service, add to the list if we are in the providers set
-                        if (moduleAvailabilityRegistrar.getProviders(moduleId).contains(localMember)) {
-                            list.add(moduleId);
-                        }
+                // send out the initial list of modules; if the server is suspended, this will not include local modules
+                for (EJBModuleIdentifier moduleId : moduleAvailabilityRegistrar.getServices()) {
+                    // for each service, add to the list if we are in the providers set
+                    if (moduleAvailabilityRegistrar.getProviders(moduleId).contains(localMember)) {
+                        list.add(moduleId);
                     }
-                    if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                        EjbLogger.DEPLOYMENT_LOGGER.trace("ModuleAvailabilityRegistrarListener: Sending initial module availability to connecting client: server is not suspended");
-                } else {
-                    // send out empty list if the deploymentRepository is suspended
-                    if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                        EjbLogger.DEPLOYMENT_LOGGER.trace("ModuleAvailabilityRegistrarListener: Sending empty initial module availability to connecting client: server is suspended");
                 }
                 // when a channel connection request arrives, we must supply a module availability update to complete the request
                 // we execute this unconditionally, as when a server is suspended, this module availability update may be empty

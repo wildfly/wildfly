@@ -124,7 +124,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
     }
 
     // check suspended status
-    public boolean isSuspended() {
+    private boolean isSuspended() {
         return activityRegistration.getState() == SuspensionStateProvider.State.SUSPENDED;
     }
 

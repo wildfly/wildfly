@@ -69,25 +69,20 @@ public class LocalEJBDiscoveryProviderService implements Service {
         moduleAvailabilityRegistrarListener = new ModuleAvailabilityRegistrarListener() {
             @Override
             public void listenerAdded(ModuleAvailabilityRegistrar registrar) {
-                if (!moduleAvailabilityRegistrarSupplier.get().isSuspended()) {
-                    // only add the initial list if the deployment repository is not in a suspended state
-                    synchronized (serviceLock) {
-                        for (EJBModuleIdentifier ejbModuleIdentifier : registrar.getServices()) {
-                            Set<GroupMember> providers = registrar.getProviders(ejbModuleIdentifier);
-                            for (GroupMember provider : providers) {
-                                // only look for locally deployed modules
-                                if (provider.getName().equals(ourNodeName)) {
-                                    ourModules.add(ejbModuleIdentifier);
-                                    cachedServiceURL = null;
-                                }
+                // send out the initial list of modules; if the server is suspended, this will not include local modules
+                synchronized (serviceLock) {
+                    for (EJBModuleIdentifier ejbModuleIdentifier : registrar.getServices()) {
+                        Set<GroupMember> providers = registrar.getProviders(ejbModuleIdentifier);
+                        for (GroupMember provider : providers) {
+                            // only look for locally deployed modules
+                            if (provider.getName().equals(ourNodeName)) {
+                                ourModules.add(ejbModuleIdentifier);
+                                cachedServiceURL = null;
                             }
                         }
                     }
-                    EjbLogger.EJB3_INVOCATION_LOGGER.debugf("Sending initial module availability to local discovery provider: server is not suspended");
-                } else {
-                    cachedServiceURL = null;
-                    EjbLogger.EJB3_INVOCATION_LOGGER.debugf("Sending empty module availability to local discovery provider: server is suspended");
                 }
+                EjbLogger.EJB3_INVOCATION_LOGGER.debugf("Sending initial module availability to local discovery provider");
             }
 
             /*
