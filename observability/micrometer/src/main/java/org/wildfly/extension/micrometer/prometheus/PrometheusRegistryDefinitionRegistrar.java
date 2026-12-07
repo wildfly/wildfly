@@ -33,7 +33,10 @@ import org.jboss.as.controller.SimpleAttributeDefinition;
 import org.jboss.as.controller.SimpleAttributeDefinitionBuilder;
 import org.jboss.as.controller.capability.RuntimeCapability;
 import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
+import org.jboss.as.controller.operations.global.WriteAttributeHandler;
+import org.jboss.as.controller.operations.validation.StringLengthValidator;
 import org.jboss.as.controller.registry.ManagementResourceRegistration;
+import org.jboss.as.controller.registry.Resource;
 import org.jboss.as.controller.registry.RuntimePackageDependency;
 import org.jboss.as.server.mgmt.domain.ExtensibleHttpManagement;
 import org.jboss.as.version.Stability;
@@ -63,10 +66,19 @@ public class PrometheusRegistryDefinitionRegistrar implements ChildResourceDefin
     public static final ResourceRegistration RESOURCE_REGISTRATION = ResourceRegistration.of(PATH, FEATURE_STABILITY);
 
     public static final String HTTP_EXTENSIBILITY_CAPABILITY = "org.wildfly.management.http.extensible";
+    private static final RuntimeCapability<Void> CONTEXT_CAPABILITY_BASE = RuntimeCapability.Builder.of("org.wildfly.management.context", true).build();
+
+
+    // This is a copy of GlobalOperationAttributes.NAME used to mimic what WriteAttributeHandler does
+    private static final SimpleAttributeDefinition ATTRIBUTE_NAME = new SimpleAttributeDefinitionBuilder(ModelDescriptionConstants.NAME, ModelType.STRING)
+            .setValidator(new StringLengthValidator(1))
+            .setRequired(true)
+            .build();
+
     public static final SimpleAttributeDefinition CONTEXT = SimpleAttributeDefinitionBuilder
             .create(MicrometerConfigurationConstants.CONTEXT, ModelType.STRING)
             .setRequired(true)
-            .setAllowExpression(true)
+            .setAllowExpression(true) // this should not allow expressions but removing it is a breaking change to handle (or not) separately
             .setRestartAllServices()
             .build();
     public static final AttributeDefinition SECURITY_ENABLED = SimpleAttributeDefinitionBuilder
@@ -89,12 +101,18 @@ public class PrometheusRegistryDefinitionRegistrar implements ChildResourceDefin
         ResourceDescriptor description = ResourceDescriptor.builder(MicrometerSubsystemRegistrar.RESOLVER.createChildResolver(PATH))
             .addAttributes(ATTRIBUTES)
             .withOperationTransformation(ModelDescriptionConstants.ADD, new AddHandler())
+            .withOperationTransformation(ModelDescriptionConstants.REMOVE, new RemoveHandler())
             .withRuntimeHandler(ResourceOperationRuntimeHandler.configureService(this))
             .build();
         ManagementResourceRegistration resourceRegistration = parent.registerSubModel(
                 ResourceDefinition.builder(RESOURCE_REGISTRATION, description.getResourceDescriptionResolver()).build());
-        if (resourceRegistration != null) {
+        if (resourceRegistration != null) { // TODO this feature is now at default stability so this will never be null
             resourceRegistration.registerAdditionalRuntimePackages(RuntimePackageDependency.required("io.prometheus"));
+
+            // wildfly-subsystem doesn't let us configure custom handlers for individual attributes
+            // that the global handler for 'write-attribute' can then look up and invoke. So instead we have
+            // to replace the global handler for this resource. :-(
+            resourceRegistration.registerOperationHandler(WriteAttributeHandler.DEFINITION, new WriteHandler());
         }
         ManagementResourceRegistrar.of(description).register(resourceRegistration);
 
@@ -175,19 +193,83 @@ public class PrometheusRegistryDefinitionRegistrar implements ChildResourceDefin
                 }
                 operationStepHandler.execute(operationContext, operation);
 
-                ModelNode model = operationContext.readResource(PathAddress.EMPTY_ADDRESS, false).getModel();
-                String context = CONTEXT.resolveModelAttribute(operationContext, model).asString();
+                String context = resolveContextAttribute(operationContext);
 
-                if (context.startsWith("/")) {
-                    context = context.substring(1);
-                }
-
-                operationContext.registerCapability(
-                    RuntimeCapability.Builder.of("org.wildfly.management.context", true).build()
-                        .fromBaseCapability(context)
-                );
+                operationContext.registerCapability(CONTEXT_CAPABILITY_BASE.fromBaseCapability(context));
 
             };
         }
+    }
+
+    private static class RemoveHandler implements UnaryOperator<OperationStepHandler> {
+
+        @Override
+        public OperationStepHandler apply(OperationStepHandler operationStepHandler) {
+
+            return (operationContext, operation) -> {
+                if (operationContext.getProcessType().isHostController()) {
+                    throw MicrometerExtensionLogger.MICROMETER_LOGGER.prometheusNotSupportedOnHostControllers();
+                }
+
+                String context = resolveContextAttribute(operationContext);
+                operationContext.deregisterCapability(CONTEXT_CAPABILITY_BASE.fromBaseCapability(context).getName());
+
+                try {
+                    operationStepHandler.execute(operationContext, operation);
+                } finally {
+                    if (operationContext.isRollbackOnly()) {
+                        // Restore the capability we deregistered
+                        operationContext.registerCapability(CONTEXT_CAPABILITY_BASE.fromBaseCapability(context));
+                    }
+                }
+            };
+        }
+    }
+
+    private static class WriteHandler implements OperationStepHandler {
+
+        @Override
+        public void execute(OperationContext operationContext, ModelNode operation) throws OperationFailedException {
+
+            ATTRIBUTE_NAME.validateOperation(operation);
+
+            boolean contextWrite = CONTEXT.getName().equals(ATTRIBUTE_NAME.resolveModelAttribute(operationContext, operation).asString());
+
+            // Before executing the model change, capture the existing context value and deregister the related capability
+            String oldContextName = null;
+            if (contextWrite) {
+                oldContextName = resolveContextAttribute(operationContext);
+                operationContext.deregisterCapability(CONTEXT_CAPABILITY_BASE.fromBaseCapability(oldContextName).getName());
+            }
+
+            try {
+                // Invoke the normal global handler for 'write-attribute'
+                WriteAttributeHandler.INSTANCE.execute(operationContext, operation);
+            } catch (RuntimeException | OperationFailedException e) {
+                if (oldContextName != null) {
+                    // Restore the capability we deregistered
+                    operationContext.registerCapability(CONTEXT_CAPABILITY_BASE.fromBaseCapability(oldContextName));
+                }
+                throw e;
+            }
+
+            if (contextWrite) {
+                String desired = resolveContextAttribute(operationContext);
+                operationContext.registerCapability(CONTEXT_CAPABILITY_BASE.fromBaseCapability(desired));
+            }
+        }
+    }
+
+    /**
+     * Resolve the value of the 'context' attribute from the Resource at the OperationContext's current address
+     */
+    private static String resolveContextAttribute(OperationContext operationContext) throws OperationFailedException {
+        Resource resource = operationContext.readResource(PathAddress.EMPTY_ADDRESS, false);
+        String context = CONTEXT.resolveModelAttribute(operationContext, resource.getModel()).asString();
+
+        if (context.startsWith("/")) {
+            context = context.substring(1);
+        }
+        return context;
     }
 }
