@@ -104,7 +104,7 @@ public class MicrometerCollector implements AutoCloseable {
         }
 
         Map<String, AttributeAccess> attributes = mrr.getAttributes(address);
-        if (attributes == null) {
+        if (attributes == null || !registration.visitResource(address)) {
             return;
         }
 
