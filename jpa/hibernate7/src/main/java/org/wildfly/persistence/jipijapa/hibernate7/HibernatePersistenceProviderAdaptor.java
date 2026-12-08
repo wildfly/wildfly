@@ -28,7 +28,7 @@ import org.wildfly.persistence.jipijapa.hibernate7.service.WildFlyCustomJtaPlatf
  * @author Scott Marlow
  */
 @MetaInfServices(PersistenceProviderAdaptor.class)
-public class HibernatePersistenceProviderAdaptor implements PersistenceProviderAdaptor{
+public class HibernatePersistenceProviderAdaptor implements PersistenceProviderAdaptor {
 
     public static final String NAMING_STRATEGY_JPA_COMPLIANT_IMPL = "org.hibernate.boot.model.naming.ImplicitNamingStrategyJpaCompliantImpl";
     private volatile Platform platform;
