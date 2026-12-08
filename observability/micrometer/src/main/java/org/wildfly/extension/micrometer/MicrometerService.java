@@ -70,9 +70,8 @@ public class MicrometerService {
     }
 
     public void start() {
-        registerSystemMetrics();
-        registerModelMetrics();
-        registerJmxMetrics();
+        micrometerCollector = new MicrometerCollector(modelControllerClient, processStateNotifier, micrometerRegistry,
+            micrometerConfig.getSubsystemFilter());
     }
 
     public WildFlyCompositeRegistry getMicrometerRegistry() {
@@ -85,8 +84,11 @@ public class MicrometerService {
         return micrometerCollector.collectResourceMetrics(resource, registration, addressResolver);
     }
 
-    public synchronized MetricRegistration collectRootResourceMetrics(Resource resource,
+    public synchronized MetricRegistration beginMetricCollection(Resource resource,
                                                                       ImmutableManagementResourceRegistration registration) {
+        registerSystemMetrics();
+        registerJmxMetrics();
+
         modelRegistration = registration;
         modelMetrics = micrometerCollector.collectResourceMetrics(resource, registration, Function.identity());
         return modelMetrics;
@@ -199,11 +201,6 @@ public class MicrometerService {
         new ProcessorMetrics().bindTo(micrometerRegistry);
         new JvmThreadMetrics().bindTo(micrometerRegistry);
         new JvmThreadDeadlockMetrics().bindTo(micrometerRegistry);
-    }
-
-    private void registerModelMetrics() {
-        micrometerCollector = new MicrometerCollector(modelControllerClient, processStateNotifier, micrometerRegistry,
-                micrometerConfig.getSubsystemFilter());
     }
 
     private void registerJmxMetrics() {
