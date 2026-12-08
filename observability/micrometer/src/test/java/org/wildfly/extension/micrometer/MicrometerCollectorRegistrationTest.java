@@ -51,19 +51,17 @@ public class MicrometerCollectorRegistrationTest {
     @Test
     public void ignoresPreviouslyWalkedResourceUntilItIsRemoved() {
         try (TestSetup setup = new TestSetup(true)) {
-            assertEquals(setup.initialRegistrations + 1, setup.registry.registrations);
-
             setup.notifyAdded();
             assertEquals("A late notification must not queue a previously walked resource", 0,
                     setup.submittedTasks.size());
-            assertEquals("A late notification must not register the same meter again", setup.initialRegistrations + 1,
+            assertEquals("A late notification must not register the same meter again", setup.initialRegistrations,
                     setup.registry.registrations);
 
             setup.removeResource();
             setup.addResource();
             assertEquals("A removed and re-added resource must be queued", 1, setup.submittedTasks.size());
             setup.submittedTasks.remove().run();
-            assertEquals("A removed and re-added resource must be collected", setup.initialRegistrations + 2,
+            assertEquals("A removed and re-added resource must be collected", setup.initialRegistrations + 1,
                     setup.registry.registrations);
         }
     }
@@ -72,8 +70,6 @@ public class MicrometerCollectorRegistrationTest {
     @Test
     public void retriesNewlyAddedResourceAfterFailedRead() {
         try (TestSetup setup = new TestSetup(false)) {
-            assertEquals(setup.initialRegistrations, setup.registry.registrations);
-
             setup.client.failNextRead();
             setup.addResource();
             assertEquals("A new resource must schedule retry work", 1, setup.submittedTasks.size());
@@ -120,8 +116,8 @@ public class MicrometerCollectorRegistrationTest {
                     .executor(submittedTasks::add)
                     .build();
             service.start();
+            service.beginMetricCollection(root, registration);
             initialRegistrations = registry.registrations;
-            service.collectRootResourceMetrics(root, registration);
             handler = new MicrometerNotificationHandler(null, service::resourceAdded, service::resourceRemoved);
         }
 
