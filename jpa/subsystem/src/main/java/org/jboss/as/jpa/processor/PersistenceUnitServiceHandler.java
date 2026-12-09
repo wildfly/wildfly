@@ -372,6 +372,9 @@ public class PersistenceUnitServiceHandler {
                             integrationWithCDIBag);
 
             ServiceBuilder<PersistenceUnitService> builder = serviceTarget.addService(puServiceName, service);
+            // the PU service has to depend on the JPAService which is responsible for setting up the necessary JPA infrastructure (like registering the cache EventListener(s))
+            // @see https://redhat.atlassian.net/browse/WFLY-1531 for details
+            builder.requires(JPAService.SERVICE_NAME);
             boolean useDefaultDataSource = Configuration.allowDefaultDataSourceUse(pu);
             final String jtaDataSource = adjustJndi(pu.getJtaDataSourceName());
             final String nonJtaDataSource = adjustJndi(pu.getNonJtaDataSourceName());
