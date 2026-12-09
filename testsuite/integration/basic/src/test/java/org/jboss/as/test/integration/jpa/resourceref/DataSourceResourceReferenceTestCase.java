@@ -44,12 +44,8 @@ public class DataSourceResourceReferenceTestCase {
      * addition to using (Hibernate ORM) bytecode enhancement.
      *
      * Note that the persistence.xml "jboss.as.jpa.classtransformer" is true to enable bytecode enhancement.
-     * "wildfly.jpa.applicationdatasource" is also set to true, if it was false (default), the application
-     * deployment would fail with:
-     *
-     * Required services that are not installed:" => ["jboss.naming.context.java.app.DataSourceResourceReferenceTestCase.env.testDS"],
-     * "WFLYCTL0180: Services with missing/unavailable dependencies" => ["jboss.persistenceunit.\"DataSourceResourceReferenceTestCase.ear/
-     *  ejb.jar#mainPu\".__FIRST_PHASE__ is missing [jboss.naming.context.java.app.DataSourceResourceReferenceTestCase.env.testDS]"
+     * Persistence units are started during the deployment install phase, so the application defined DataSource
+     * is already available to the persistence unit.
      *
      * @throws NamingException
      */
