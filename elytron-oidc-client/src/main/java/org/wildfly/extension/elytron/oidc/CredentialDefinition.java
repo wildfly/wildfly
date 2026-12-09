@@ -23,6 +23,7 @@ import org.jboss.as.controller.SimpleResourceDefinition;
 import org.jboss.as.controller.operations.validation.StringLengthValidator;
 import org.jboss.as.controller.registry.ManagementResourceRegistration;
 import org.jboss.as.controller.registry.OperationEntry;
+import org.jboss.as.controller.registry.Resource;
 import org.jboss.as.version.Stability;
 import org.jboss.dmr.ModelNode;
 import org.jboss.dmr.ModelType;
@@ -119,6 +120,12 @@ class CredentialDefinition extends SimpleResourceDefinition {
             super.performRuntime(context, operation, model);
             OidcConfigService oidcConfigService = OidcConfigService.getInstance();
             oidcConfigService.addCredential(context.getCurrentAddress().getParent().getLastElement().getValue(), context.getCurrentAddressValue(), context.resolveExpressions(model));
+            SecureDeploymentDefinition.reloadRequiredForHostController(context);
+        }
+
+        @Override
+        protected void rollbackRuntime(OperationContext context, ModelNode operation, Resource resource) {
+            SecureDeploymentDefinition.revertReloadRequiredForHostController(context);
         }
     }
 
@@ -135,7 +142,7 @@ class CredentialDefinition extends SimpleResourceDefinition {
             OidcConfigService oidcConfigService = OidcConfigService.getInstance();
             oidcConfigService.updateCredential(context.getCurrentAddress().getParent().getLastElement().getValue(), context.getCurrentAddressValue(), resolvedValue);
             handbackHolder.setHandback(oidcConfigService);
-            return false;
+            return SecureDeploymentDefinition.isHostControllerConfiguration(context);
         }
 
         @Override
@@ -155,6 +162,12 @@ class CredentialDefinition extends SimpleResourceDefinition {
         protected void performRuntime(OperationContext context, ModelNode operation, ModelNode model) throws OperationFailedException {
             OidcConfigService oidcConfigService = OidcConfigService.getInstance();
             oidcConfigService.removeCredential(context.getCurrentAddress().getParent().getLastElement().getValue(), context.getCurrentAddressValue());
+            SecureDeploymentDefinition.reloadRequiredForHostController(context);
+        }
+
+        @Override
+        protected void recoverServices(OperationContext context, ModelNode operation, ModelNode model) throws OperationFailedException {
+            SecureDeploymentDefinition.revertReloadRequiredForHostController(context);
         }
     }
 }
