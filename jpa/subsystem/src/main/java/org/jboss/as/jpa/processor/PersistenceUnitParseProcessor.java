@@ -259,7 +259,7 @@ public class PersistenceUnitParseProcessor implements DeploymentUnitProcessor {
              * Specified scoped persistence unit name needs to be unique across application server deployments.
              * Application is responsible for picking a unique name.
              * Currently, a non-unique name will result in a DuplicateServiceException deployment failure:
-             *   org.jboss.msc.service.DuplicateServiceException: Service jboss.persistenceunit.my2lccustom#test_pu.__FIRST_PHASE__ is already registered
+             *   org.jboss.msc.service.DuplicateServiceException: Service jboss.persistenceunit.my2lccustom#test_pu is already registered
              */
             scopedPersistenceUnitName = Configuration.getScopedPersistenceUnitName(pu);
             if (scopedPersistenceUnitName == null) {

@@ -104,7 +104,6 @@ public class PersistenceUnitServiceHandler {
 
     private static final AttachmentKey<Map<String,PersistenceProviderAdaptor>> providerAdaptorMapKey = AttachmentKey.create(Map.class);
     public static final AttributeDefinition SCOPED_UNIT_NAME = new SimpleAttributeDefinitionBuilder("scoped-unit-name", ModelType.STRING, true).setStorageRuntime().build();
-    private static final String FIRST_PHASE = "__FIRST_PHASE__";
     private static final String EE_DEFAULT_DATASOURCE = "java:comp/DefaultDataSource";
 
     public static void deploy(DeploymentPhaseContext phaseContext, boolean startEarly, Platform platform) throws DeploymentUnitProcessingException {
@@ -276,8 +275,12 @@ public class PersistenceUnitServiceHandler {
                             // register the Jakarta Contexts and Dependency Injection extension before WeldDeploymentProcessor runs,
                             // which is important for EAR deployments that contain a WAR that has persistence units defined.
                             registerJPAEntityListenerRegister(deploymentUnit, deploymentUnit.getAttachment(Attachments.CAPABILITY_SERVICE_SUPPORT));
+                            // The properties collected here are discarded; deployPersistenceUnit() collects them again on the later pass.
+                            // These calls are kept so that adaptors which validate the persistence unit configuration while adding
+                            // properties (e.g. rejecting incompatible settings) fail the deployment early, as they did during the former
+                            // first bootstrap phase.
                             final HashMap<String, Object> properties = new HashMap<>();
-                            // add persistence provider specific properties (as we used to during Persistence Unit bootstrap phase 1 of 2)
+                            // add persistence provider specific properties
                             adaptor.addProviderProperties(properties, pu);
 
                             // add persistence provider integrator specific properties
