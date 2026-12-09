@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.Set;
 import java.util.HashSet;
-import java.util.PropertyPermission;
 
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.TargetsContainer;
@@ -20,7 +19,6 @@ import org.jboss.as.test.clustering.cluster.ejb.moduleavailability.bean.ModuleAv
 import org.jboss.as.test.clustering.cluster.ejb.moduleavailability.bean.ModuleAvailabilityRegistrarRetrieverBean;
 import org.jboss.as.test.clustering.ejb.EJBDirectory;
 import org.jboss.as.test.clustering.ejb.RemoteEJBDirectory;
-import org.jboss.as.test.shared.PermissionUtils;
 import org.jboss.ejb.client.EJBModuleIdentifier;
 import org.jboss.logging.Logger;
 import org.jboss.shrinkwrap.api.Archive;
@@ -68,7 +66,6 @@ public class ModuleAvailabilityRegistrarTestCase extends AbstractClusteringTestC
     private static Archive<?> createDeployment() {
         return ShrinkWrap.create(JavaArchive.class, MODULE_NAME + ".jar")
                 .addPackage(ModuleAvailabilityRegistrarRetrieverBean.class.getPackage())
-                .addAsManifestResource(PermissionUtils.createPermissionsXmlAsset(new PropertyPermission(NODE_NAME_PROPERTY, "read"), new RuntimePermission("getClassLoader")), "permissions.xml")
                 ;
     }
 

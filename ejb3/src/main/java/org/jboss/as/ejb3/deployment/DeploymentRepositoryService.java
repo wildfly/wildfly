@@ -258,7 +258,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
     /**
      * Return the set providers (nodes) on which this module is deployed.
      * @param service the deployment identifier
-     * @return the ser of providers
+     * @return the set of providers
      */
     @Override
     public Set<GroupMember> getProviders(EJBModuleIdentifier service) {

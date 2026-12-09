@@ -34,8 +34,6 @@ import java.util.function.UnaryOperator;
  */
 public class InfinispanEjbClientServicesProvider implements EjbClientServicesProvider {
 
-//    private static final String MODULE_AVAILABILITY_CACHE_NAME = "module-availability";
-
     private final BinaryServiceConfiguration configuration;
     private final UnaryOperator<ConfigurationBuilder> configurator;
 
@@ -59,8 +57,8 @@ public class InfinispanEjbClientServicesProvider implements EjbClientServicesPro
      * It makes use of the FilteredBinaryServiceInstallerProvider to service-load the Registry and RegistryFactory
      * clustering abstractions used to support the client mappings registry itself.
      *
-     * @param connectorName
-     * @param clientMappings
+     * @param connectorName name of the Remoting connector to which these mappings apply
+     * @param clientMappings the list of client mappings associated with the connector
      * @return a configured set of ServiceInstaller instances for installing the client mappings registry
      */
     @Override
@@ -88,6 +86,8 @@ public class InfinispanEjbClientServicesProvider implements EjbClientServicesPro
 
         // create an installer to install a well-known alias to that SPR
         ServiceName aliasServiceName = ServiceName.parse(descriptor.getName());
-        return List.of(ServiceInstaller.builder(serviceProviderRegistrar).provides(aliasServiceName).build());
+        return List.of(ServiceInstaller.BlockingBuilder.of(serviceProviderRegistrar)
+                .provides(aliasServiceName)
+                .build());
     }
 }

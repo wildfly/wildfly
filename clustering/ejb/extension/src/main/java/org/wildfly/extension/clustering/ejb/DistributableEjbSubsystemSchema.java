@@ -35,8 +35,8 @@ public enum DistributableEjbSubsystemSchema implements SubsystemResourceXMLSchem
     VERSION_1_0(1, 0), // WildFly 27-35
     VERSION_2_0(2, 0), // WildFly 36-39
     VERSION_2_0_COMMUNITY(2, 0, Stability.COMMUNITY), // WildFly 39-41
-    VERSION_3_0(3, 0), // WildFly 42-present, EAP 8.2-present
-    VERSION_4_0(4, 0), // WildFly 43-present, EAP 8.2-present
+    VERSION_3_0(3, 0), // WildFly 42, EAP 8.2-present
+    VERSION_4_0(4, 0), // WildFly 43-present
     ;
     static final Set<DistributableEjbSubsystemSchema> CURRENT = EnumSet.of(VERSION_4_0);
 
