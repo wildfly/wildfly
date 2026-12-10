@@ -17,12 +17,14 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.Signature;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 
 import javax.security.auth.x500.X500Principal;
 
@@ -64,6 +66,9 @@ public class SignedJwtTokenRealmTestCase {
 
     private static final String NAME = "signed-jwt-token-realm";
     private static final String CERTIFICATE_REALM = NAME + "-certificate";
+    private static final String KEY_MAP_REALM = NAME + "-key-map";
+    private static final String FIRST_KEY_ID = "first-signer";
+    private static final String SECOND_KEY_ID = "second-signer";
     private static final String KEY_STORE = NAME + "-key-store";
     private static final String CERTIFICATE_ALIAS = "jwt-signer";
     private static final String STORE_PASSWORD = "test-password";
@@ -73,6 +78,8 @@ public class SignedJwtTokenRealmTestCase {
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
 
     private static KeyPair signingKeys;
+    private static KeyPair firstLocalSigningKeys;
+    private static KeyPair secondLocalSigningKeys;
     private static PrivateKey certificateSigningKey;
     private static PrivateKey otherCertificateSigningKey;
 
@@ -84,6 +91,11 @@ public class SignedJwtTokenRealmTestCase {
     @Deployment(name = CERTIFICATE_REALM)
     public static WebArchive certificateDeployment() {
         return deployment(CERTIFICATE_REALM);
+    }
+
+    @Deployment(name = KEY_MAP_REALM)
+    public static WebArchive keyMapDeployment() {
+        return deployment(KEY_MAP_REALM);
     }
 
     private static WebArchive deployment(String name) {
@@ -162,6 +174,40 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, otherCertificateSigningKey), SC_UNAUTHORIZED);
     }
 
+    @Test
+    @OperateOnDeployment(KEY_MAP_REALM)
+    public void testLocalKeyMap(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                createSignedJwt(firstLocalSigningKeys.getPrivate(), FIRST_KEY_ID), SC_OK));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                createSignedJwt(secondLocalSigningKeys.getPrivate(), SECOND_KEY_ID), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(KEY_MAP_REALM)
+    public void testUnknownLocalKeyId(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt(firstLocalSigningKeys.getPrivate(), FIRST_KEY_ID);
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        // Keep the claims and signer, and sign the changed header so that only key selection fails.
+        String signingInput = encodedHeader("unknown-signer") + "." + token.split("\\.")[1];
+        makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, firstLocalSigningKeys.getPrivate()), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(KEY_MAP_REALM)
+    public void testLocalKeyMismatch(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt(firstLocalSigningKeys.getPrivate(), FIRST_KEY_ID);
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        // Keep the selected kid and claims, but sign with the other configured key.
+        String signingInput = token.substring(0, token.lastIndexOf('.'));
+        makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, secondLocalSigningKeys.getPrivate()), SC_UNAUTHORIZED);
+    }
+
     private static URL principalUrl(URL deploymentUrl) throws Exception {
         return new URL(deploymentUrl.toExternalForm() + PrincipalPrintingServlet.SERVLET_PATH.substring(1));
     }
@@ -171,12 +217,26 @@ public class SignedJwtTokenRealmTestCase {
     }
 
     private static String createSignedJwt(PrivateKey privateKey) throws Exception {
-        String header = "{\"alg\":\"RS256\",\"typ\":\"JWT\"}";
+        return createSignedJwt(privateKey, null);
+    }
+
+    private static String createSignedJwt(PrivateKey privateKey, String keyId) throws Exception {
         String claims = "{\"username\":\"" + PRINCIPAL + "\",\"iss\":\"" + ISSUER + "\",\"aud\":\"" + AUDIENCE
                 + "\",\"exp\":" + (Instant.now().getEpochSecond() + 3600) + ",\"groups\":[\"userA\"]}";
-        String signingInput = BASE64_URL.encodeToString(header.getBytes(StandardCharsets.UTF_8)) + "."
+        String signingInput = encodedHeader(keyId) + "."
                 + BASE64_URL.encodeToString(claims.getBytes(StandardCharsets.UTF_8));
         return signJwt(signingInput, privateKey);
+    }
+
+    private static String encodedHeader(String keyId) {
+        String header = "{\"alg\":\"RS256\",\"typ\":\"JWT\"" + (keyId == null ? "" : ",\"kid\":\"" + keyId + "\"") + "}";
+        return BASE64_URL.encodeToString(header.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String publicKeyPem(PublicKey publicKey) {
+        return "-----BEGIN PUBLIC KEY-----\n"
+                + Base64.getMimeEncoder(64, new byte[] { '\n' }).encodeToString(publicKey.getEncoded())
+                + "\n-----END PUBLIC KEY-----";
     }
 
     private static String signJwt(String signingInput, PrivateKey privateKey) throws Exception {
@@ -196,6 +256,8 @@ public class SignedJwtTokenRealmTestCase {
                 KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
                 generator.initialize(2048);
                 signingKeys = generator.generateKeyPair();
+                firstLocalSigningKeys = generator.generateKeyPair();
+                secondLocalSigningKeys = generator.generateKeyPair();
                 directory = Files.createTempDirectory(Path.of("target"), NAME + "-").toAbsolutePath();
                 createKeyStore();
                 super.setup(client);
@@ -236,9 +298,6 @@ public class SignedJwtTokenRealmTestCase {
 
         @Override
         protected ConfigurableElement[] getConfigurableElements() {
-            String publicKey = "-----BEGIN PUBLIC KEY-----\n"
-                    + Base64.getMimeEncoder(64, new byte[] { '\n' }).encodeToString(signingKeys.getPublic().getEncoded())
-                    + "\n-----END PUBLIC KEY-----";
             List<ConfigurableElement> elements = new ArrayList<>();
             elements.add(SimpleKeyStore.builder().withName(KEY_STORE)
                     .withPath(org.wildfly.test.security.common.elytron.Path.builder()
@@ -246,14 +305,20 @@ public class SignedJwtTokenRealmTestCase {
                     .withCredentialReference(CredentialReference.builder().withClearText(STORE_PASSWORD).build())
                     .withType("PKCS12").withRequired(true).build());
             elements.add(TokenRealm.builder(NAME)
-                    .withJwt(TokenRealm.jwtBuilder().withPublicKey(publicKey).withIssuer(ISSUER)
+                    .withJwt(TokenRealm.jwtBuilder().withPublicKey(publicKeyPem(signingKeys.getPublic())).withIssuer(ISSUER)
                             .withAudience(AUDIENCE).build())
                     .build());
             elements.add(TokenRealm.builder(CERTIFICATE_REALM)
                     .withJwt(TokenRealm.jwtBuilder().withKeyStore(KEY_STORE).withCertificate(CERTIFICATE_ALIAS)
                             .withIssuer(ISSUER).withAudience(AUDIENCE).build())
                     .build());
-            for (String name : new String[] { NAME, CERTIFICATE_REALM }) {
+            elements.add(TokenRealm.builder(KEY_MAP_REALM)
+                    .withJwt(TokenRealm.jwtBuilder().withKeyMap(Map.of(
+                            FIRST_KEY_ID, publicKeyPem(firstLocalSigningKeys.getPublic()),
+                            SECOND_KEY_ID, publicKeyPem(secondLocalSigningKeys.getPublic())))
+                            .withIssuer(ISSUER).withAudience(AUDIENCE).build())
+                    .build());
+            for (String name : new String[] { NAME, CERTIFICATE_REALM, KEY_MAP_REALM }) {
                 elements.add(SimpleSecurityDomain.builder().withName(name)
                         .withDefaultRealm(name)
                         .withPermissionMapper("default-permission-mapper")
@@ -289,6 +354,8 @@ public class SignedJwtTokenRealmTestCase {
                 }
             } finally {
                 signingKeys = null;
+                firstLocalSigningKeys = null;
+                secondLocalSigningKeys = null;
                 certificateSigningKey = null;
                 otherCertificateSigningKey = null;
             }

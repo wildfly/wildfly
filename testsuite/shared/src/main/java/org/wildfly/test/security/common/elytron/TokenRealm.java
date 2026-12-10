@@ -8,6 +8,7 @@ package org.wildfly.test.security.common.elytron;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import org.jboss.as.controller.PathAddress;
 import org.jboss.as.controller.PathElement;
@@ -84,6 +85,10 @@ public class TokenRealm implements SecurityRealm {
             }
             if (jwt.getPublicKey() != null) {
                 jwtProperties.get("public-key").set(jwt.getPublicKey());
+            }
+            if (jwt.getKeyMap() != null) {
+                ModelNode keyMap = jwtProperties.get("key-map").setEmptyObject();
+                jwt.getKeyMap().forEach((keyId, publicKey) -> keyMap.get(keyId).set(publicKey));
             }
             if (jwt.getClientSslContext() != null) {
                 jwtProperties.get("client-ssl-context").set(jwt.getClientSslContext());
@@ -207,6 +212,7 @@ public class TokenRealm implements SecurityRealm {
         private final List<String> issuer;
         private final List<String> audience;
         private final String publicKey;
+        private final Map<String, String> keyMap;
         private final String keyStore;
         private final String certificate;
         private final String clientSslContext;
@@ -218,6 +224,7 @@ public class TokenRealm implements SecurityRealm {
             this.issuer = builder.issuer;
             this.audience = builder.audience;
             this.publicKey = builder.publicKey;
+            this.keyMap = builder.keyMap == null ? null : Map.copyOf(builder.keyMap);
             this.keyStore = builder.keyStore;
             this.certificate = builder.certificate;
             this.clientSslContext = builder.clientSslContext;
@@ -236,6 +243,10 @@ public class TokenRealm implements SecurityRealm {
 
         public String getPublicKey() {
             return publicKey;
+        }
+
+        public Map<String, String> getKeyMap() {
+            return keyMap;
         }
 
         public String getKeyStore() {
@@ -269,6 +280,7 @@ public class TokenRealm implements SecurityRealm {
         private List<String> issuer;
         private List<String> audience;
         private String publicKey;
+        private Map<String, String> keyMap;
         private String keyStore;
         private String certificate;
         private String clientSslContext;
@@ -295,6 +307,14 @@ public class TokenRealm implements SecurityRealm {
 
         public JwtBuilder withPublicKey(String publicKey) {
             this.publicKey = publicKey;
+            return this;
+        }
+
+        /**
+         * Maps JWT {@code kid} header values to PEM-encoded public verification keys.
+         */
+        public JwtBuilder withKeyMap(Map<String, String> keyMap) {
+            this.keyMap = keyMap;
             return this;
         }
 
