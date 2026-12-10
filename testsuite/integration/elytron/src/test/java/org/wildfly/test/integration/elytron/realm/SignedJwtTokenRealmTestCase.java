@@ -76,6 +76,7 @@ public class SignedJwtTokenRealmTestCase {
     private static final String STORE_PASSWORD = "test-password";
     private static final String PRINCIPAL = "signed-user@wildfly.org";
     private static final String ISSUER = "issuer.wildfly.org";
+    private static final String SECOND_ISSUER = "second-issuer.wildfly.org";
     private static final String AUDIENCE = "signed-jwt-application";
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
 
@@ -138,6 +139,35 @@ public class SignedJwtTokenRealmTestCase {
         // Preserve the key and exact claims, but use a correctly signed, unsupported PS256 token.
         String signingInput = encodedHeader(null, "PS256") + "." + token.split("\\.")[1];
         makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, signingKeys.getPrivate(), "PS256"), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testConfiguredIssuers(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, withIssuer(token, SECOND_ISSUER), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testWrongIssuer(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        makeCallWithTokenAuthn(principalUrl, withIssuer(token, "unlisted-issuer.wildfly.org"), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testMissingIssuer(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        makeCallWithTokenAuthn(principalUrl, withIssuer(token, null), SC_UNAUTHORIZED);
     }
 
     @Test
@@ -264,6 +294,16 @@ public class SignedJwtTokenRealmTestCase {
         return encodedHeader(keyId, "RS256");
     }
 
+    private static String withIssuer(String token, String issuer) throws Exception {
+        String[] parts = token.split("\\.");
+        String claims = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+        // Replace only the issuer in the generated payload, preserving every other claim and the header.
+        String updatedClaims = claims.replace("\"iss\":\"" + ISSUER + "\",",
+                issuer == null ? "" : "\"iss\":\"" + issuer + "\",");
+        String signingInput = parts[0] + "." + BASE64_URL.encodeToString(updatedClaims.getBytes(StandardCharsets.UTF_8));
+        return signJwt(signingInput, signingKeys.getPrivate());
+    }
+
     private static String encodedHeader(String keyId, String algorithm) {
         String header = "{\"alg\":\"" + algorithm + "\",\"typ\":\"JWT\""
                 + (keyId == null ? "" : ",\"kid\":\"" + keyId + "\"") + "}";
@@ -356,7 +396,8 @@ public class SignedJwtTokenRealmTestCase {
                     .withCredentialReference(CredentialReference.builder().withClearText(STORE_PASSWORD).build())
                     .withType("PKCS12").withRequired(true).build());
             elements.add(TokenRealm.builder(NAME)
-                    .withJwt(TokenRealm.jwtBuilder().withPublicKey(publicKeyPem(signingKeys.getPublic())).withIssuer(ISSUER)
+                    .withJwt(TokenRealm.jwtBuilder().withPublicKey(publicKeyPem(signingKeys.getPublic()))
+                            .withIssuer(ISSUER, SECOND_ISSUER)
                             .withAudience(AUDIENCE).build())
                     .build());
             elements.add(TokenRealm.builder(CERTIFICATE_REALM)
