@@ -4,12 +4,15 @@
  */
 package org.wildfly.test.integration.elytron.realm;
 
+import static jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN;
 import static jakarta.servlet.http.HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
 import static jakarta.servlet.http.HttpServletResponse.SC_OK;
 import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
+import static org.jboss.as.test.shared.PermissionUtils.createPermissionsXmlAsset;
 import static org.junit.Assert.assertEquals;
 
+import java.io.StringReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -28,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import javax.security.auth.x500.X500Principal;
 
@@ -46,6 +50,7 @@ import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.wildfly.security.x500.cert.SelfSignedX509CertificateAndSigningKey;
+import org.wildfly.security.permission.ElytronPermission;
 import org.wildfly.test.security.common.AbstractElytronSetupTask;
 import org.wildfly.test.security.common.elytron.ConfigurableElement;
 import org.wildfly.test.security.common.elytron.CredentialReference;
@@ -71,6 +76,7 @@ public class SignedJwtTokenRealmTestCase {
     private static final String CERTIFICATE_REALM = NAME + "-certificate";
     private static final String KEY_MAP_REALM = NAME + "-key-map";
     private static final String CUSTOM_PRINCIPAL_REALM = NAME + "-custom-principal";
+    private static final String AUTHORIZATION_DEPLOYMENT = NAME + "-authorization";
     private static final String CUSTOM_PRINCIPAL = "subject-user@wildfly.org";
     private static final String FIRST_KEY_ID = "first-signer";
     private static final String SECOND_KEY_ID = "second-signer";
@@ -109,6 +115,16 @@ public class SignedJwtTokenRealmTestCase {
         return deployment(CUSTOM_PRINCIPAL_REALM);
     }
 
+    @Deployment(name = AUTHORIZATION_DEPLOYMENT)
+    public static WebArchive authorizationDeployment() {
+        return ShrinkWrap.create(WebArchive.class, AUTHORIZATION_DEPLOYMENT + ".war")
+                .addClass(TokenRealmAuthorizationServlet.class)
+                .addAsWebInfResource(SignedJwtTokenRealmTestCase.class.getPackage(),
+                        "token-realm-authorization-web.xml", "web.xml")
+                .addAsWebInfResource(Utils.getJBossWebXmlAsset(NAME), "jboss-web.xml")
+                .addAsManifestResource(createPermissionsXmlAsset(new ElytronPermission("getSecurityDomain")), "permissions.xml");
+    }
+
     static WebArchive deployment(String name) {
         return ShrinkWrap.create(WebArchive.class, name + ".war")
                 .addClass(PrincipalPrintingServlet.class)
@@ -121,6 +137,46 @@ public class SignedJwtTokenRealmTestCase {
     public void testPemSignature(@ArquillianResource URL deploymentUrl) throws Exception {
         URL principalUrl = principalUrl(deploymentUrl);
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, createSignedJwt(), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(AUTHORIZATION_DEPLOYMENT)
+    public void testIdentityAttributes(@ArquillianResource URL deploymentUrl) throws Exception {
+        Properties identity = identity(deploymentUrl, withAuthorizationClaims(createSignedJwt(), "[\"userA\",\"auditor\"]"));
+        assertEquals(PRINCIPAL, identity.getProperty("principal"));
+        assertEquals("engineering", identity.getProperty("department"));
+        assertEquals("alpha,beta", identity.getProperty("projects"));
+        assertEquals("userA,auditor", identity.getProperty("groups"));
+    }
+
+    @Test
+    @OperateOnDeployment(AUTHORIZATION_DEPLOYMENT)
+    public void testRolesAndAccess(@ArquillianResource URL deploymentUrl) throws Exception {
+        String token = withAuthorizationClaims(createSignedJwt(), "[\"userA\",\"auditor\"]");
+        Properties identity = identity(deploymentUrl, token);
+        assertEquals(PRINCIPAL, identity.getProperty("principal"));
+        assertEquals("true", identity.getProperty("userA"));
+        assertEquals("true", identity.getProperty("auditor"));
+        assertEquals("false", identity.getProperty("admin"));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(new URL(deploymentUrl, "user"), token, SC_OK));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(new URL(deploymentUrl, "audit"), token, SC_OK));
+        makeCallWithTokenAuthn(new URL(deploymentUrl, "admin"), token, SC_FORBIDDEN);
+
+        // Change only groups: the same principal remains authenticated but loses userA access.
+        String auditorToken = withAuthorizationClaims(token, "[\"auditor\"]");
+        Properties auditor = identity(deploymentUrl, auditorToken);
+        assertEquals(PRINCIPAL, auditor.getProperty("principal"));
+        assertEquals("false", auditor.getProperty("userA"));
+        assertEquals("true", auditor.getProperty("auditor"));
+        assertEquals("false", auditor.getProperty("admin"));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(new URL(deploymentUrl, "audit"), auditorToken, SC_OK));
+        makeCallWithTokenAuthn(new URL(deploymentUrl, "user"), auditorToken, SC_FORBIDDEN);
+    }
+
+    private static Properties identity(URL deploymentUrl, String token) throws Exception {
+        Properties identity = new Properties();
+        identity.load(new StringReader(makeCallWithTokenAuthn(new URL(deploymentUrl, "identity"), token, SC_OK)));
+        return identity;
     }
 
     @Test
@@ -471,6 +527,18 @@ public class SignedJwtTokenRealmTestCase {
                 audienceJson == null ? "" : "\"aud\":" + audienceJson + ",");
         String signingInput = parts[0] + "." + BASE64_URL.encodeToString(updatedClaims.getBytes(StandardCharsets.UTF_8));
         return signJwt(signingInput, signingKeys.getPrivate());
+    }
+
+    private static String withAuthorizationClaims(String token, String groupsJson) throws Exception {
+        String[] parts = token.split("\\.");
+        String claims = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+        String updatedClaims = claims.replaceFirst("\"groups\":\\[[^]]*\\]", "\"groups\":" + groupsJson);
+        if (!updatedClaims.contains("\"department\"")) {
+            updatedClaims = updatedClaims.substring(0, updatedClaims.length() - 1)
+                    + ",\"department\":\"engineering\",\"projects\":[\"alpha\",\"beta\"]}";
+        }
+        return signJwt(parts[0] + "." + BASE64_URL.encodeToString(updatedClaims.getBytes(StandardCharsets.UTF_8)),
+                signingKeys.getPrivate());
     }
 
     private static String encodedHeader(String keyId, String algorithm) {
