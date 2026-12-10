@@ -19,6 +19,8 @@ import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.security.spec.MGF1ParameterSpec;
+import java.security.spec.PSSParameterSpec;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -110,6 +112,32 @@ public class SignedJwtTokenRealmTestCase {
     public void testPemSignature(@ArquillianResource URL deploymentUrl) throws Exception {
         URL principalUrl = principalUrl(deploymentUrl);
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, createSignedJwt(), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testRs384Signature(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl(deploymentUrl),
+                createSignedJwt(signingKeys.getPrivate(), null, "RS384"), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testRs512Signature(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl(deploymentUrl),
+                createSignedJwt(signingKeys.getPrivate(), null, "RS512"), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testUnsupportedSignatureAlgorithm(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        // Preserve the key and exact claims, but use a correctly signed, unsupported PS256 token.
+        String signingInput = encodedHeader(null, "PS256") + "." + token.split("\\.")[1];
+        makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, signingKeys.getPrivate(), "PS256"), SC_UNAUTHORIZED);
     }
 
     @Test
@@ -221,15 +249,24 @@ public class SignedJwtTokenRealmTestCase {
     }
 
     private static String createSignedJwt(PrivateKey privateKey, String keyId) throws Exception {
+        return createSignedJwt(privateKey, keyId, "RS256");
+    }
+
+    private static String createSignedJwt(PrivateKey privateKey, String keyId, String algorithm) throws Exception {
         String claims = "{\"username\":\"" + PRINCIPAL + "\",\"iss\":\"" + ISSUER + "\",\"aud\":\"" + AUDIENCE
                 + "\",\"exp\":" + (Instant.now().getEpochSecond() + 3600) + ",\"groups\":[\"userA\"]}";
-        String signingInput = encodedHeader(keyId) + "."
+        String signingInput = encodedHeader(keyId, algorithm) + "."
                 + BASE64_URL.encodeToString(claims.getBytes(StandardCharsets.UTF_8));
-        return signJwt(signingInput, privateKey);
+        return signJwt(signingInput, privateKey, algorithm);
     }
 
     private static String encodedHeader(String keyId) {
-        String header = "{\"alg\":\"RS256\",\"typ\":\"JWT\"" + (keyId == null ? "" : ",\"kid\":\"" + keyId + "\"") + "}";
+        return encodedHeader(keyId, "RS256");
+    }
+
+    private static String encodedHeader(String keyId, String algorithm) {
+        String header = "{\"alg\":\"" + algorithm + "\",\"typ\":\"JWT\""
+                + (keyId == null ? "" : ",\"kid\":\"" + keyId + "\"") + "}";
         return BASE64_URL.encodeToString(header.getBytes(StandardCharsets.UTF_8));
     }
 
@@ -240,7 +277,21 @@ public class SignedJwtTokenRealmTestCase {
     }
 
     private static String signJwt(String signingInput, PrivateKey privateKey) throws Exception {
-        Signature signature = Signature.getInstance("SHA256withRSA");
+        return signJwt(signingInput, privateKey, "RS256");
+    }
+
+    private static String signJwt(String signingInput, PrivateKey privateKey, String algorithm) throws Exception {
+        String signatureAlgorithm = switch (algorithm) {
+            case "RS256" -> "SHA256withRSA";
+            case "RS384" -> "SHA384withRSA";
+            case "RS512" -> "SHA512withRSA";
+            case "PS256" -> "RSASSA-PSS";
+            default -> throw new IllegalArgumentException("Unsupported test signing algorithm: " + algorithm);
+        };
+        Signature signature = Signature.getInstance(signatureAlgorithm);
+        if ("PS256".equals(algorithm)) {
+            signature.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
+        }
         signature.initSign(privateKey);
         signature.update(signingInput.getBytes(StandardCharsets.US_ASCII));
         return signingInput + "." + BASE64_URL.encodeToString(signature.sign());
