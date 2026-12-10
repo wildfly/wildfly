@@ -97,7 +97,7 @@ public class OpenTelemetryMultipleWarTestCase extends BaseOpenTelemetryTest {
                 .map(JaegerSpan::getTags).flatMap(List::stream)
                 .anyMatch(t ->
                     Objects.equals(t.getKey(), "url.path") &&
-                        Objects.equals(t.getValue(), "/" + serviceName + "/")));
+                        Objects.equals(t.getValue(), "/" + serviceName)));
 
         });
     }
