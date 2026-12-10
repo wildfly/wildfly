@@ -5,7 +5,9 @@
 package org.wildfly.test.integration.elytron.realm;
 
 import static jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN;
+import static jakarta.servlet.http.HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
 import static jakarta.servlet.http.HttpServletResponse.SC_OK;
+import static jakarta.servlet.http.HttpServletResponse.SC_SERVICE_UNAVAILABLE;
 import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
 import static org.junit.Assert.assertEquals;
@@ -71,15 +73,22 @@ public class OAuth2IntrospectionTokenRealmTestCase {
     static final String CLIENT_SECRET = "introspection-test-secret";
     static final String PRINCIPAL = "introspected-user@wildfly.org";
     static final String TOKEN = "opaque-access-token";
+    private static final String UNAVAILABLE_REALM = NAME + "-unavailable";
     private static final String CUSTOM_PRINCIPAL_REALM = NAME + "-custom-principal";
     private static final String AUTHORIZATION_DEPLOYMENT = NAME + "-authorization";
     private static final String CLAIMS = "\"username\":\"" + PRINCIPAL + "\",\"groups\":[\"userA\"]";
     private static final String ACTIVE_RESPONSE = "{\"active\":true," + CLAIMS + "}";
     private static final Endpoint ENDPOINT = new Endpoint();
+    private static final Endpoint UNAVAILABLE_ENDPOINT = new Endpoint();
 
     @Deployment(name = NAME)
     public static WebArchive deployment() {
         return SignedJwtTokenRealmTestCase.deployment(NAME);
+    }
+
+    @Deployment(name = UNAVAILABLE_REALM)
+    public static WebArchive unavailableDeployment() {
+        return SignedJwtTokenRealmTestCase.deployment(UNAVAILABLE_REALM);
     }
 
     @Deployment(name = CUSTOM_PRINCIPAL_REALM)
@@ -152,14 +161,12 @@ public class OAuth2IntrospectionTokenRealmTestCase {
 
     @Before
     public void prepareEndpoint() {
-        ENDPOINT.response = ACTIVE_RESPONSE;
-        ENDPOINT.requests.clear();
+        ENDPOINT.reset();
     }
 
     @After
     public void resetEndpoint() {
-        ENDPOINT.response = ACTIVE_RESPONSE;
-        ENDPOINT.requests.clear();
+        ENDPOINT.reset();
     }
 
     @Test
@@ -225,6 +232,49 @@ public class OAuth2IntrospectionTokenRealmTestCase {
         assertRequest(TOKEN, additionalClaims.length + 2);
     }
 
+    @Test
+    @OperateOnDeployment(UNAVAILABLE_REALM)
+    public void testUnavailableEndpoint(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(UNAVAILABLE_ENDPOINT, TOKEN, 1);
+
+        // Stop a known working listener, retaining the realm's URL and the recorded control request.
+        UNAVAILABLE_ENDPOINT.stopListener();
+        makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_INTERNAL_SERVER_ERROR);
+        assertEquals("The stopped listener must receive no further requests", 1, UNAVAILABLE_ENDPOINT.requestCount());
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testHttpErrorAndRecovery(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(TOKEN, 1);
+
+        // Keep the active response body valid; only the HTTP status changes.
+        ENDPOINT.status = SC_SERVICE_UNAVAILABLE;
+        makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_UNAUTHORIZED);
+        assertRequest(TOKEN, 2);
+
+        ENDPOINT.status = SC_OK;
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(TOKEN, 3);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testMalformedJsonAndRecovery(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(TOKEN, 1);
+
+        ENDPOINT.response = "{\"active\":true,";
+        makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_INTERNAL_SERVER_ERROR);
+        assertRequest(TOKEN, 2);
+
+        ENDPOINT.response = ACTIVE_RESPONSE;
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(TOKEN, 3);
+    }
+
     private static void assertActive(URL deploymentUrl, String token) throws Exception {
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(
                 SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), token, SC_OK));
@@ -258,9 +308,12 @@ public class OAuth2IntrospectionTokenRealmTestCase {
         @Override
         public void setup(ManagementClient managementClient, String containerId) throws Exception {
             try {
-                ENDPOINT.start(CoreUtils.stripSquareBrackets(managementClient.getMgmtAddress()));
+                String host = CoreUtils.stripSquareBrackets(managementClient.getMgmtAddress());
+                ENDPOINT.start(host);
+                UNAVAILABLE_ENDPOINT.start(host);
             } catch (Exception | Error e) {
                 ENDPOINT.stop();
+                UNAVAILABLE_ENDPOINT.stop();
                 throw e;
             }
         }
@@ -268,6 +321,7 @@ public class OAuth2IntrospectionTokenRealmTestCase {
         @Override
         public void tearDown(ManagementClient managementClient, String containerId) {
             ENDPOINT.stop();
+            UNAVAILABLE_ENDPOINT.stop();
         }
     }
 
@@ -284,6 +338,11 @@ public class OAuth2IntrospectionTokenRealmTestCase {
                     .withOauth2Introspection(TokenRealm.oauth2IntrospectionBuilder()
                             .withClientId(CLIENT_ID).withClientSecret(CLIENT_SECRET)
                             .withIntrospectionUrl(ENDPOINT.url()).build()).build());
+            elements.add(TokenRealm.builder(UNAVAILABLE_REALM)
+                    .withOauth2Introspection(TokenRealm.oauth2IntrospectionBuilder()
+                            .withClientId(CLIENT_ID).withClientSecret(CLIENT_SECRET)
+                            .withIntrospectionUrl(UNAVAILABLE_ENDPOINT.url()).build()).build());
+            SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, UNAVAILABLE_REALM);
             SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, CUSTOM_PRINCIPAL_REALM);
             SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, NAME);
             return elements.toArray(new ConfigurableElement[0]);
@@ -309,6 +368,7 @@ public class OAuth2IntrospectionTokenRealmTestCase {
     static final class Endpoint {
         private final List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
         volatile String response = ACTIVE_RESPONSE;
+        volatile int status = SC_OK;
         final AtomicInteger tlsAttempts = new AtomicInteger();
         private HttpServer server;
         private ExecutorService executor;
@@ -351,7 +411,7 @@ public class OAuth2IntrospectionTokenRealmTestCase {
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
                     // Do not let a connection authenticated under ANY mask a later DEFAULT check.
                     exchange.getResponseHeaders().set("Connection", "close");
-                    exchange.sendResponseHeaders(SC_OK, body.length);
+                    exchange.sendResponseHeaders(status, body.length);
                     exchange.getResponseBody().write(body);
                 } finally {
                     exchange.close();
@@ -371,15 +431,21 @@ public class OAuth2IntrospectionTokenRealmTestCase {
 
         void reset() {
             response = ACTIVE_RESPONSE;
+            status = SC_OK;
             requests.clear();
             tlsAttempts.set(0);
         }
 
+        void stopListener() {
+            if (server != null) {
+                server.stop(0);
+                server = null;
+            }
+        }
+
         void stop() {
             try {
-                if (server != null) {
-                    server.stop(0);
-                }
+                stopListener();
             } finally {
                 server = null;
                 if (executor != null) {
