@@ -41,6 +41,7 @@ import javax.security.auth.x500.X500Principal;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import org.jboss.arquillian.container.test.api.Deployment;
+import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
@@ -79,20 +80,36 @@ import org.wildfly.test.security.common.elytron.TokenRealm;
 public class RemoteJwksTokenRealmTestCase {
 
     private static final String NAME = "remote-jwks-token-realm";
+    private static final String COMBINED_REALM = NAME + "-combined";
+    private static final String NO_ALLOWLIST_REALM = NAME + "-no-allowlist";
     private static final String PRINCIPAL = "remote-user@wildfly.org";
     private static final String PASSWORD = "test-password";
     private static final String FIRST_KEY_ID = "first-remote-signer";
     private static final String SECOND_KEY_ID = "second-remote-signer";
-    private static final List<String> ENDPOINTS = List.of("keys", "unknown", "mismatch");
+    private static final String LOCAL_ONLY_KEY_ID = "local-only-signer";
+    private static final List<String> ALLOWED_ENDPOINTS = List.of("keys", "unknown", "mismatch", "selection",
+            "fallback", "allowlist-control", "no-allowlist");
+    private static final List<String> REJECTED_ENDPOINTS = List.of("unlisted");
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
     private static final JwksEndpoint ENDPOINT = new JwksEndpoint();
 
-    @Deployment
+    @Deployment(name = NAME)
     public static WebArchive deployment() {
         return SignedJwtTokenRealmTestCase.deployment(NAME);
     }
 
+    @Deployment(name = COMBINED_REALM)
+    public static WebArchive combinedDeployment() {
+        return SignedJwtTokenRealmTestCase.deployment(COMBINED_REALM);
+    }
+
+    @Deployment(name = NO_ALLOWLIST_REALM)
+    public static WebArchive noAllowlistDeployment() {
+        return SignedJwtTokenRealmTestCase.deployment(NO_ALLOWLIST_REALM);
+    }
+
     @Test
+    @OperateOnDeployment(NAME)
     public void testRemoteKeys(@ArquillianResource URL deploymentUrl) throws Exception {
         URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
         assertRemotePrincipal(principalUrl, "keys");
@@ -101,6 +118,7 @@ public class RemoteJwksTokenRealmTestCase {
     }
 
     @Test
+    @OperateOnDeployment(NAME)
     public void testUnknownRemoteKeyId(@ArquillianResource URL deploymentUrl) throws Exception {
         URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
         assertRemotePrincipal(principalUrl, "unknown");
@@ -109,11 +127,82 @@ public class RemoteJwksTokenRealmTestCase {
     }
 
     @Test
+    @OperateOnDeployment(NAME)
     public void testRemoteKeyMismatch(@ArquillianResource URL deploymentUrl) throws Exception {
         URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
         assertRemotePrincipal(principalUrl, "mismatch");
         // Both keys are published, but the second key cannot sign for the first key's ID.
         makeCallWithTokenAuthn(principalUrl, ENDPOINT.token("mismatch", FIRST_KEY_ID, ENDPOINT.secondKeys), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(COMBINED_REALM)
+    public void testKeySourceSelection(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token(null, null, ENDPOINT.defaultKeys), SC_OK));
+        // Without kid, even a jku header must leave the default key selected.
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token("selection", null, ENDPOINT.defaultKeys), SC_OK));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token(null, FIRST_KEY_ID, ENDPOINT.localKeys), SC_OK));
+        assertEquals("Default and map selection must not fetch remote keys", 0, ENDPOINT.requests.get("selection").get());
+        // The same kid exists in the map with a different key: jku must select the remote key.
+        assertRemotePrincipal(principalUrl, "selection");
+    }
+
+    @Test
+    @OperateOnDeployment(COMBINED_REALM)
+    public void testNoFallbackAfterSelectionFailure(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token(null, null, ENDPOINT.defaultKeys), SC_OK));
+        // Adding an unknown kid must not fall back to the otherwise valid default key.
+        makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token(null, "unknown-signer", ENDPOINT.defaultKeys), SC_UNAUTHORIZED);
+        // A known kid must also prevent use of the default key when its signature does not match.
+        makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token(null, FIRST_KEY_ID, ENDPOINT.defaultKeys), SC_UNAUTHORIZED);
+
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token(null, LOCAL_ONLY_KEY_ID, ENDPOINT.localKeys), SC_OK));
+        assertEquals("Local selection must not fetch remote keys", 0, ENDPOINT.requests.get("fallback").get());
+        // Adding jku selects a set without this ID; the matching local key must not be used.
+        makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token("fallback", LOCAL_ONLY_KEY_ID, ENDPOINT.localKeys), SC_UNAUTHORIZED);
+        assertTrue("The allowed remote source must be consulted", ENDPOINT.requests.get("fallback").get() > 0);
+
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token("fallback", FIRST_KEY_ID, ENDPOINT.firstKeys), SC_OK));
+        // The selected remote key exists, but neither the local map key nor the default key may replace it.
+        makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token("fallback", FIRST_KEY_ID, ENDPOINT.localKeys), SC_UNAUTHORIZED);
+        makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token("fallback", FIRST_KEY_ID, ENDPOINT.defaultKeys), SC_UNAUTHORIZED);
+        assertEquals("JWKS must be fetched using GET", 0, ENDPOINT.nonGetRequests.get());
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testUnlistedJku(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertRemotePrincipal(principalUrl, "allowlist-control");
+        // Only jku changes; the unlisted endpoint serves the same valid key set.
+        makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token("unlisted", FIRST_KEY_ID, ENDPOINT.firstKeys), SC_UNAUTHORIZED);
+        assertEquals("An unlisted URL must never be contacted", 0, ENDPOINT.requests.get("unlisted").get());
+    }
+
+    @Test
+    @OperateOnDeployment(NO_ALLOWLIST_REALM)
+    public void testAbsentJkuAllowlist(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token(null, FIRST_KEY_ID, ENDPOINT.localKeys), SC_OK));
+        // Only jku changes. This endpoint publishes the same key as the local map.
+        makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token("no-allowlist", FIRST_KEY_ID, ENDPOINT.localKeys), SC_UNAUTHORIZED);
+        assertEquals("An absent allowlist must prevent endpoint contact", 0, ENDPOINT.requests.get("no-allowlist").get());
     }
 
     private static void assertRemotePrincipal(URL principalUrl, String path) throws Exception {
@@ -148,8 +237,11 @@ public class RemoteJwksTokenRealmTestCase {
     static class AllowedJkuSetupTask extends AbstractSystemPropertiesServerSetupTask {
         @Override
         protected SystemProperty[] getSystemProperties() {
-            return new SystemProperty[] { new DefaultSystemProperty("wildfly.elytron.jwt.allowed.jku.values." + NAME,
-                    String.join(" ", ENDPOINTS.stream().map(ENDPOINT::url).toList())) };
+            String allowed = String.join(" ", ALLOWED_ENDPOINTS.stream().map(ENDPOINT::url).toList());
+            return new SystemProperty[] {
+                    new DefaultSystemProperty("wildfly.elytron.jwt.allowed.jku.values." + NAME, allowed),
+                    new DefaultSystemProperty("wildfly.elytron.jwt.allowed.jku.values." + COMBINED_REALM, allowed)
+            };
         }
     }
 
@@ -170,6 +262,18 @@ public class RemoteJwksTokenRealmTestCase {
                             .withAudience(SignedJwtTokenRealmTestCase.AUDIENCE).build())
                     .build());
             SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, NAME);
+            for (String realm : List.of(COMBINED_REALM, NO_ALLOWLIST_REALM)) {
+                elements.add(TokenRealm.builder(realm)
+                        .withJwt(TokenRealm.jwtBuilder().withClientSslContext(NAME)
+                                .withPublicKey(SignedJwtTokenRealmTestCase.publicKeyPem(ENDPOINT.defaultKeys.getPublic()))
+                                .withKeyMap(Map.of(
+                                        FIRST_KEY_ID, SignedJwtTokenRealmTestCase.publicKeyPem(ENDPOINT.localKeys.getPublic()),
+                                        LOCAL_ONLY_KEY_ID, SignedJwtTokenRealmTestCase.publicKeyPem(ENDPOINT.localKeys.getPublic())))
+                                .withIssuer(SignedJwtTokenRealmTestCase.ISSUER)
+                                .withAudience(SignedJwtTokenRealmTestCase.AUDIENCE).build())
+                        .build());
+                SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, realm);
+            }
             return elements.toArray(new ConfigurableElement[0]);
         }
     }
@@ -183,6 +287,8 @@ public class RemoteJwksTokenRealmTestCase {
         private ExecutorService executor;
         private KeyPair firstKeys;
         private KeyPair secondKeys;
+        private KeyPair defaultKeys;
+        private KeyPair localKeys;
         private long expiresAt;
 
         private void start(String host) throws Exception {
@@ -194,6 +300,8 @@ public class RemoteJwksTokenRealmTestCase {
             generator.initialize(2048);
             firstKeys = generator.generateKeyPair();
             secondKeys = generator.generateKeyPair();
+            defaultKeys = generator.generateKeyPair();
+            localKeys = generator.generateKeyPair();
             expiresAt = Instant.now().getEpochSecond() + 3600;
             ZonedDateTime now = ZonedDateTime.now();
             SelfSignedX509CertificateAndSigningKey identity = SelfSignedX509CertificateAndSigningKey.builder()
@@ -226,7 +334,12 @@ public class RemoteJwksTokenRealmTestCase {
             server.setExecutor(executor);
             byte[] response = ("{\"keys\":[" + jwk(FIRST_KEY_ID, firstKeys) + "," + jwk(SECOND_KEY_ID, secondKeys) + "]}")
                     .getBytes(StandardCharsets.UTF_8);
-            for (String path : ENDPOINTS) {
+            List<String> paths = new ArrayList<>(ALLOWED_ENDPOINTS);
+            paths.addAll(REJECTED_ENDPOINTS);
+            for (String path : paths) {
+                byte[] pathResponse = "no-allowlist".equals(path)
+                        ? ("{\"keys\":[" + jwk(FIRST_KEY_ID, localKeys) + "]}").getBytes(StandardCharsets.UTF_8)
+                        : response;
                 AtomicInteger count = new AtomicInteger();
                 requests.put(path, count);
                 server.createContext("/" + path, exchange -> {
@@ -236,8 +349,8 @@ public class RemoteJwksTokenRealmTestCase {
                             nonGetRequests.incrementAndGet();
                         }
                         exchange.getResponseHeaders().set("Content-Type", "application/json");
-                        exchange.sendResponseHeaders(SC_OK, response.length);
-                        exchange.getResponseBody().write(response);
+                        exchange.sendResponseHeaders(SC_OK, pathResponse.length);
+                        exchange.getResponseBody().write(pathResponse);
                     }
                 });
             }
@@ -249,7 +362,9 @@ public class RemoteJwksTokenRealmTestCase {
         }
 
         private String token(String path, String keyId, KeyPair signer) throws Exception {
-            String header = "{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"" + keyId + "\",\"jku\":\"" + url(path) + "\"}";
+            String header = "{\"alg\":\"RS256\",\"typ\":\"JWT\""
+                    + (keyId == null ? "" : ",\"kid\":\"" + keyId + "\"")
+                    + (path == null ? "" : ",\"jku\":\"" + url(path) + "\"") + "}";
             String claims = "{\"username\":\"" + PRINCIPAL + "\",\"iss\":\"" + SignedJwtTokenRealmTestCase.ISSUER
                     + "\",\"aud\":\"" + SignedJwtTokenRealmTestCase.AUDIENCE + "\",\"exp\":" + expiresAt
                     + ",\"groups\":[\"userA\"]}";
@@ -285,6 +400,8 @@ public class RemoteJwksTokenRealmTestCase {
             } finally {
                 firstKeys = null;
                 secondKeys = null;
+                defaultKeys = null;
+                localKeys = null;
                 if (directory != null) {
                     Files.deleteIfExists(directory.resolve("trust.p12"));
                     Files.deleteIfExists(directory);
