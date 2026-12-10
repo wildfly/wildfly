@@ -10,8 +10,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
-import org.wildfly.clustering.ejb.bean.BeanMetaData;
-
 /**
  * @author Paul Ferraro
  */
@@ -28,17 +26,8 @@ public class DefaultBeanMetaData<K> extends DefaultImmutableBeanMetaData<K> impl
 
     @Override
     public void setLastAccessTime(Instant lastAccessTime) {
-        Instant previousAccessTime = this.entry.getLastAccessTime().get();
-        if (previousAccessTime.isBefore(lastAccessTime)) {
-            // Retain second precision
-            Duration duration = Duration.between(previousAccessTime, lastAccessTime);
-            long seconds = duration.getSeconds();
-            if (duration.getNano() > 0) {
-                seconds += 1;
-            }
-            Duration normalizedDuration = (seconds > 1) ? Duration.ofSeconds(seconds) : ChronoUnit.SECONDS.getDuration();
-            this.entry.getLastAccessTime().set(previousAccessTime.plus(normalizedDuration));
-        }
+        // Retain millisecond precision
+        this.entry.getLastAccessTime().set(lastAccessTime.truncatedTo(ChronoUnit.MILLIS));
     }
 
     @Override

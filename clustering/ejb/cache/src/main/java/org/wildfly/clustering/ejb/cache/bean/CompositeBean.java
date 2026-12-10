@@ -10,7 +10,6 @@ import java.util.function.Consumer;
 
 import org.wildfly.clustering.cache.CacheEntryRemover;
 import org.wildfly.clustering.ejb.bean.BeanInstance;
-import org.wildfly.clustering.ejb.bean.BeanMetaData;
 
 /**
  * A {@link MutableBean} implementation composed from a {@link BeanMetaData} and a {@link BeanGroup}.
@@ -67,7 +66,11 @@ public class CompositeBean<K, V extends BeanInstance<K>> extends CompositeImmuta
     @Override
     public void close() {
         if (this.valid.compareAndSet(true, false)) {
-            this.group.close();
+            try {
+                this.metaData.close();
+            } finally {
+                this.group.close();
+            }
         }
     }
 }
