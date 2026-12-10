@@ -4,6 +4,7 @@
  */
 package org.wildfly.test.integration.elytron.realm;
 
+import static jakarta.servlet.http.HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
 import static jakarta.servlet.http.HttpServletResponse.SC_OK;
 import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
@@ -69,15 +70,17 @@ public class SignedJwtTokenRealmTestCase {
     private static final String NAME = "signed-jwt-token-realm";
     private static final String CERTIFICATE_REALM = NAME + "-certificate";
     private static final String KEY_MAP_REALM = NAME + "-key-map";
+    private static final String CUSTOM_PRINCIPAL_REALM = NAME + "-custom-principal";
+    private static final String CUSTOM_PRINCIPAL = "subject-user@wildfly.org";
     private static final String FIRST_KEY_ID = "first-signer";
     private static final String SECOND_KEY_ID = "second-signer";
     private static final String KEY_STORE = NAME + "-key-store";
     private static final String CERTIFICATE_ALIAS = "jwt-signer";
     private static final String STORE_PASSWORD = "test-password";
     private static final String PRINCIPAL = "signed-user@wildfly.org";
-    private static final String ISSUER = "issuer.wildfly.org";
+    static final String ISSUER = "issuer.wildfly.org";
     private static final String SECOND_ISSUER = "second-issuer.wildfly.org";
-    private static final String AUDIENCE = "signed-jwt-application";
+    static final String AUDIENCE = "signed-jwt-application";
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
 
     private static KeyPair signingKeys;
@@ -101,7 +104,12 @@ public class SignedJwtTokenRealmTestCase {
         return deployment(KEY_MAP_REALM);
     }
 
-    private static WebArchive deployment(String name) {
+    @Deployment(name = CUSTOM_PRINCIPAL_REALM)
+    public static WebArchive customPrincipalDeployment() {
+        return deployment(CUSTOM_PRINCIPAL_REALM);
+    }
+
+    static WebArchive deployment(String name) {
         return ShrinkWrap.create(WebArchive.class, name + ".war")
                 .addClass(PrincipalPrintingServlet.class)
                 .addAsWebInfResource(SignedJwtTokenRealmTestCase.class.getPackage(), "token-realm-web.xml", "web.xml")
@@ -113,6 +121,40 @@ public class SignedJwtTokenRealmTestCase {
     public void testPemSignature(@ArquillianResource URL deploymentUrl) throws Exception {
         URL principalUrl = principalUrl(deploymentUrl);
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, createSignedJwt(), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(CUSTOM_PRINCIPAL_REALM)
+    public void testCustomPrincipal(@ArquillianResource URL deploymentUrl) throws Exception {
+        // Distinct username and sub values prove that the configured claim supplies the principal.
+        assertEquals(CUSTOM_PRINCIPAL, makeCallWithTokenAuthn(principalUrl(deploymentUrl),
+                withPrincipalClaims(createSignedJwt(), PRINCIPAL, CUSTOM_PRINCIPAL), SC_OK));
+        assertEquals(CUSTOM_PRINCIPAL, makeCallWithTokenAuthn(principalUrl(deploymentUrl),
+                withPrincipalClaims(createSignedJwt(), null, CUSTOM_PRINCIPAL), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testMissingPrincipal(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = withPrincipalClaims(createSignedJwt(), PRINCIPAL, CUSTOM_PRINCIPAL);
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        // A valid sub must not substitute for the missing default username claim.
+        // The installed realm throws during principal mapping, producing HTTP 500.
+        makeCallWithTokenAuthn(principalUrl, withPrincipalClaims(token, null, CUSTOM_PRINCIPAL), SC_INTERNAL_SERVER_ERROR);
+    }
+
+    @Test
+    @OperateOnDeployment(CUSTOM_PRINCIPAL_REALM)
+    public void testMissingCustomPrincipal(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = withPrincipalClaims(createSignedJwt(), PRINCIPAL, CUSTOM_PRINCIPAL);
+        assertEquals(CUSTOM_PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        // A valid username must not substitute for the missing configured sub claim.
+        // The installed realm throws during principal mapping, producing HTTP 500.
+        makeCallWithTokenAuthn(principalUrl, withPrincipalClaims(token, PRINCIPAL, null), SC_INTERNAL_SERVER_ERROR);
     }
 
     @Test
@@ -362,7 +404,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, secondLocalSigningKeys.getPrivate()), SC_UNAUTHORIZED);
     }
 
-    private static URL principalUrl(URL deploymentUrl) throws Exception {
+    static URL principalUrl(URL deploymentUrl) throws Exception {
         return new URL(deploymentUrl.toExternalForm() + PrincipalPrintingServlet.SERVLET_PATH.substring(1));
     }
 
@@ -370,7 +412,7 @@ public class SignedJwtTokenRealmTestCase {
         return createSignedJwt(signingKeys.getPrivate());
     }
 
-    private static String createSignedJwt(PrivateKey privateKey) throws Exception {
+    static String createSignedJwt(PrivateKey privateKey) throws Exception {
         return createSignedJwt(privateKey, null);
     }
 
@@ -410,6 +452,17 @@ public class SignedJwtTokenRealmTestCase {
         return signJwt(signingInput, signingKeys.getPrivate());
     }
 
+    private static String withPrincipalClaims(String token, String username, String subject) throws Exception {
+        String[] parts = token.split("\\.");
+        String claims = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+        // The test payload places username first; replace only principal claims and sign again.
+        String updatedClaims = claims.replaceFirst("^\\{(?:\"username\":\"[^\"]*\",)?(?:\"sub\":\"[^\"]*\",)?", "{");
+        updatedClaims = "{" + (username == null ? "" : "\"username\":\"" + username + "\",")
+                + (subject == null ? "" : "\"sub\":\"" + subject + "\",") + updatedClaims.substring(1);
+        return signJwt(parts[0] + "." + BASE64_URL.encodeToString(updatedClaims.getBytes(StandardCharsets.UTF_8)),
+                signingKeys.getPrivate());
+    }
+
     private static String withAudience(String token, String audienceJson) throws Exception {
         String[] parts = token.split("\\.");
         String claims = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
@@ -426,7 +479,7 @@ public class SignedJwtTokenRealmTestCase {
         return BASE64_URL.encodeToString(header.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static String publicKeyPem(PublicKey publicKey) {
+    static String publicKeyPem(PublicKey publicKey) {
         return "-----BEGIN PUBLIC KEY-----\n"
                 + Base64.getMimeEncoder(64, new byte[] { '\n' }).encodeToString(publicKey.getEncoded())
                 + "\n-----END PUBLIC KEY-----";
@@ -526,20 +579,13 @@ public class SignedJwtTokenRealmTestCase {
                             SECOND_KEY_ID, publicKeyPem(secondLocalSigningKeys.getPublic())))
                             .withIssuer(ISSUER).withAudience(AUDIENCE).build())
                     .build());
-            for (String name : new String[] { NAME, CERTIFICATE_REALM, KEY_MAP_REALM }) {
-                elements.add(SimpleSecurityDomain.builder().withName(name)
-                        .withDefaultRealm(name)
-                        .withPermissionMapper("default-permission-mapper")
-                        .withRealms(SimpleSecurityDomain.SecurityDomainRealm.builder().withRealm(name)
-                                .withRoleDecoder("groups-to-roles").build())
-                        .build());
-                elements.add(SimpleHttpAuthenticationFactory.builder().withName(name)
-                        .withHttpServerMechanismFactory("global")
-                        .withSecurityDomain(name)
-                        .addMechanismConfiguration(MechanismConfiguration.builder()
-                                .withMechanismName("BEARER_TOKEN").build())
-                        .build());
-                elements.add(UndertowApplicationSecurityDomain.builder().withName(name).httpAuthenticationFactory(name).build());
+            elements.add(TokenRealm.builder(CUSTOM_PRINCIPAL_REALM)
+                    .withPrincipalClaim("sub")
+                    .withJwt(TokenRealm.jwtBuilder().withPublicKey(publicKeyPem(signingKeys.getPublic()))
+                            .withIssuer(ISSUER).withAudience(AUDIENCE).build())
+                    .build());
+            for (String name : new String[] { NAME, CERTIFICATE_REALM, KEY_MAP_REALM, CUSTOM_PRINCIPAL_REALM }) {
+                addHttpAuthentication(elements, name);
             }
             return elements.toArray(new ConfigurableElement[0]);
         }
@@ -568,5 +614,21 @@ public class SignedJwtTokenRealmTestCase {
                 otherCertificateSigningKey = null;
             }
         }
+    }
+
+    static void addHttpAuthentication(List<ConfigurableElement> elements, String name) {
+        elements.add(SimpleSecurityDomain.builder().withName(name)
+                .withDefaultRealm(name)
+                .withPermissionMapper("default-permission-mapper")
+                .withRealms(SimpleSecurityDomain.SecurityDomainRealm.builder().withRealm(name)
+                        .withRoleDecoder("groups-to-roles").build())
+                .build());
+        elements.add(SimpleHttpAuthenticationFactory.builder().withName(name)
+                .withHttpServerMechanismFactory("global")
+                .withSecurityDomain(name)
+                .addMechanismConfiguration(MechanismConfiguration.builder()
+                        .withMechanismName("BEARER_TOKEN").build())
+                .build());
+        elements.add(UndertowApplicationSecurityDomain.builder().withName(name).httpAuthenticationFactory(name).build());
     }
 }
