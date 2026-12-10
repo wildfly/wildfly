@@ -95,7 +95,8 @@ public class RemoteJwksTokenRealmTestCase {
             "fallback", "allowlist-control", "no-allowlist", "tls-control-untrusted", "tls-control-hostname",
             "tls-control-any", "tls-control-any-untrusted", "untrusted-default", "untrusted-any",
             "hostname-default", "hostname-any", "unavailable-control", "unavailable",
-            "http-error-control", "http-error", "malformed-control", "malformed");
+            "http-error-control", "http-error", "malformed-control", "malformed",
+            "cache-reuse", "unknown-bound");
     private static final List<String> REJECTED_ENDPOINTS = List.of("unlisted");
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
     private static final JwksEndpoint ENDPOINT = new JwksEndpoint();
@@ -279,6 +280,45 @@ public class RemoteJwksTokenRealmTestCase {
         assertRemotePrincipal(principalUrl, "malformed-control");
         assertEndpointRecovery(principalUrl, "malformed",
                 new EndpointResponse(SC_OK, "{\"keys\":[".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testCacheReuse(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        String path = "cache-reuse";
+        assertRemotePrincipal(principalUrl, path);
+        assertEquals("Initial authentication must fetch once", 1, ENDPOINT.requests.get(path).get());
+        ENDPOINT.responses.put(path, new EndpointResponse(SC_SERVICE_UNAVAILABLE, ENDPOINT.jwks()));
+        try {
+            // Both published keys must remain usable without contacting the now failing endpoint.
+            for (int i = 0; i < 3; i++) {
+                assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                        ENDPOINT.token(path, FIRST_KEY_ID, ENDPOINT.firstKeys), SC_OK));
+                assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                        ENDPOINT.token(path, SECOND_KEY_ID, ENDPOINT.secondKeys), SC_OK));
+            }
+            assertEquals("Cached keys must avoid further HTTP requests", 1, ENDPOINT.requests.get(path).get());
+        } finally {
+            ENDPOINT.responses.remove(path);
+        }
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testUnknownKeyFetchBound(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        String path = "unknown-bound";
+        assertRemotePrincipal(principalUrl, path);
+        // A burst of distinct unknown IDs must not trigger a fetch for every rejected token.
+        for (int i = 0; i < 3; i++) {
+            makeCallWithTokenAuthn(principalUrl,
+                    ENDPOINT.token(path, "unknown-signer-" + i, ENDPOINT.firstKeys), SC_UNAUTHORIZED);
+        }
+        assertEquals("Unknown IDs must respect the minimum fetch interval", 1, ENDPOINT.requests.get(path).get());
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                ENDPOINT.token(path, FIRST_KEY_ID, ENDPOINT.firstKeys), SC_OK));
+        assertEquals("Unknown IDs must retain the cached valid key", 1, ENDPOINT.requests.get(path).get());
     }
 
     private static void assertEndpointRecovery(URL principalUrl, String path, EndpointResponse failure) throws Exception {
