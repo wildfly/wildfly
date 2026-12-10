@@ -172,6 +172,56 @@ public class SignedJwtTokenRealmTestCase {
 
     @Test
     @OperateOnDeployment(NAME)
+    public void testAudienceString(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl(deploymentUrl), createSignedJwt(), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testAudienceArray(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                withAudience(token, "[\"other-application\",\"" + AUDIENCE + "\"]"), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testMissingAudience(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        makeCallWithTokenAuthn(principalUrl, withAudience(token, null), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testEmptyAudience(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        makeCallWithTokenAuthn(principalUrl, withAudience(token, "\"\""), SC_UNAUTHORIZED);
+        makeCallWithTokenAuthn(principalUrl, withAudience(token, "[]"), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testWrongAudience(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        makeCallWithTokenAuthn(principalUrl, withAudience(token, "\"other-application\""), SC_UNAUTHORIZED);
+        makeCallWithTokenAuthn(principalUrl,
+                withAudience(token, "[\"other-application\",\"another-application\"]"), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
     public void testWrongSigningKey(@ArquillianResource URL deploymentUrl) throws Exception {
         URL principalUrl = principalUrl(deploymentUrl);
         String token = createSignedJwt();
@@ -300,6 +350,16 @@ public class SignedJwtTokenRealmTestCase {
         // Replace only the issuer in the generated payload, preserving every other claim and the header.
         String updatedClaims = claims.replace("\"iss\":\"" + ISSUER + "\",",
                 issuer == null ? "" : "\"iss\":\"" + issuer + "\",");
+        String signingInput = parts[0] + "." + BASE64_URL.encodeToString(updatedClaims.getBytes(StandardCharsets.UTF_8));
+        return signJwt(signingInput, signingKeys.getPrivate());
+    }
+
+    private static String withAudience(String token, String audienceJson) throws Exception {
+        String[] parts = token.split("\\.");
+        String claims = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+        // Replace only the audience in the generated payload, preserving every other claim and the header.
+        String updatedClaims = claims.replace("\"aud\":\"" + AUDIENCE + "\",",
+                audienceJson == null ? "" : "\"aud\":" + audienceJson + ",");
         String signingInput = parts[0] + "." + BASE64_URL.encodeToString(updatedClaims.getBytes(StandardCharsets.UTF_8));
         return signJwt(signingInput, signingKeys.getPrivate());
     }
