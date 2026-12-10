@@ -4,11 +4,13 @@
  */
 package org.wildfly.test.integration.elytron.realm;
 
+import static jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN;
 import static jakarta.servlet.http.HttpServletResponse.SC_OK;
 import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
 import static org.junit.Assert.assertEquals;
 
+import java.io.StringReader;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URL;
@@ -19,6 +21,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -56,11 +59,13 @@ import org.wildfly.test.security.common.elytron.TokenRealm;
 })
 public class OAuth2IntrospectionTokenRealmTestCase {
 
-    private static final String NAME = "oauth2-introspection-token-realm";
-    private static final String CLIENT_ID = "introspection-client";
-    private static final String CLIENT_SECRET = "introspection-test-secret";
-    private static final String PRINCIPAL = "introspected-user@wildfly.org";
-    private static final String TOKEN = "opaque-access-token";
+    static final String NAME = "oauth2-introspection-token-realm";
+    static final String CLIENT_ID = "introspection-client";
+    static final String CLIENT_SECRET = "introspection-test-secret";
+    static final String PRINCIPAL = "introspected-user@wildfly.org";
+    static final String TOKEN = "opaque-access-token";
+    private static final String CUSTOM_PRINCIPAL_REALM = NAME + "-custom-principal";
+    private static final String AUTHORIZATION_DEPLOYMENT = NAME + "-authorization";
     private static final String CLAIMS = "\"username\":\"" + PRINCIPAL + "\",\"groups\":[\"userA\"]";
     private static final String ACTIVE_RESPONSE = "{\"active\":true," + CLAIMS + "}";
     private static final Endpoint ENDPOINT = new Endpoint();
@@ -68,6 +73,74 @@ public class OAuth2IntrospectionTokenRealmTestCase {
     @Deployment(name = NAME)
     public static WebArchive deployment() {
         return SignedJwtTokenRealmTestCase.deployment(NAME);
+    }
+
+    @Deployment(name = CUSTOM_PRINCIPAL_REALM)
+    public static WebArchive customPrincipalDeployment() {
+        return SignedJwtTokenRealmTestCase.deployment(CUSTOM_PRINCIPAL_REALM);
+    }
+
+    @Deployment(name = AUTHORIZATION_DEPLOYMENT)
+    public static WebArchive authorizationDeployment() {
+        return SignedJwtTokenRealmTestCase.authorizationDeployment(AUTHORIZATION_DEPLOYMENT, NAME);
+    }
+
+    @Test
+    @OperateOnDeployment(CUSTOM_PRINCIPAL_REALM)
+    public void testCustomPrincipal(@ArquillianResource URL deploymentUrl) throws Exception {
+        // Distinct claims prove that the configured sub claim supplies the application principal.
+        ENDPOINT.response = "{\"active\":true," + CLAIMS + ",\"sub\":\"custom-introspected-user\"}";
+        assertEquals("custom-introspected-user", makeCallWithTokenAuthn(
+                SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_OK));
+        assertRequest(TOKEN, 1);
+    }
+
+    @Test
+    @OperateOnDeployment(AUTHORIZATION_DEPLOYMENT)
+    public void testIdentityAttributes(@ArquillianResource URL deploymentUrl) throws Exception {
+        ENDPOINT.response = authorizationResponse("[\"userA\",\"auditor\"]");
+        Properties identity = identity(deploymentUrl);
+        assertEquals(PRINCIPAL, identity.getProperty("principal"));
+        assertEquals("engineering", identity.getProperty("department"));
+        assertEquals("alpha,beta", identity.getProperty("projects"));
+        assertEquals("userA,auditor", identity.getProperty("groups"));
+        assertRequest(TOKEN, 1);
+    }
+
+    @Test
+    @OperateOnDeployment(AUTHORIZATION_DEPLOYMENT)
+    public void testRolesAndAccess(@ArquillianResource URL deploymentUrl) throws Exception {
+        ENDPOINT.response = authorizationResponse("[\"userA\",\"auditor\"]");
+        assertRoles(identity(deploymentUrl), "true");
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(new URL(deploymentUrl, "user"), TOKEN, SC_OK));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(new URL(deploymentUrl, "audit"), TOKEN, SC_OK));
+        makeCallWithTokenAuthn(new URL(deploymentUrl, "admin"), TOKEN, SC_FORBIDDEN);
+        assertRequest(TOKEN, 4);
+
+        // The same opaque token and principal lose userA access when only returned groups change.
+        ENDPOINT.response = authorizationResponse("[\"auditor\"]");
+        assertRoles(identity(deploymentUrl), "false");
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(new URL(deploymentUrl, "audit"), TOKEN, SC_OK));
+        makeCallWithTokenAuthn(new URL(deploymentUrl, "user"), TOKEN, SC_FORBIDDEN);
+        assertRequest(TOKEN, 7);
+    }
+
+    private static void assertRoles(Properties identity, String userRole) {
+        assertEquals(PRINCIPAL, identity.getProperty("principal"));
+        assertEquals(userRole, identity.getProperty("userA"));
+        assertEquals("true", identity.getProperty("auditor"));
+        assertEquals("false", identity.getProperty("admin"));
+    }
+
+    private static Properties identity(URL deploymentUrl) throws Exception {
+        Properties identity = new Properties();
+        identity.load(new StringReader(makeCallWithTokenAuthn(new URL(deploymentUrl, "identity"), TOKEN, SC_OK)));
+        return identity;
+    }
+
+    private static String authorizationResponse(String groups) {
+        return "{\"active\":true,\"username\":\"" + PRINCIPAL + "\",\"department\":\"engineering\","
+                + "\"projects\":[\"alpha\",\"beta\"],\"groups\":" + groups + "}";
     }
 
     @Before
@@ -126,8 +199,12 @@ public class OAuth2IntrospectionTokenRealmTestCase {
     }
 
     private static void assertRequest(String token, int count) {
-        assertEquals("Each bearer authentication must contact the introspection endpoint once", count, ENDPOINT.requests.size());
-        RecordedRequest request = ENDPOINT.requests.get(count - 1);
+        assertRequest(ENDPOINT, token, count);
+    }
+
+    static void assertRequest(Endpoint endpoint, String token, int count) {
+        assertEquals("Each bearer authentication must contact the introspection endpoint once", count, endpoint.requests.size());
+        RecordedRequest request = endpoint.requests.get(count - 1);
         assertEquals("POST", request.method);
         assertEquals("/introspect", request.uri);
         assertEquals("Basic " + Base64.getEncoder().encodeToString(
@@ -171,6 +248,11 @@ public class OAuth2IntrospectionTokenRealmTestCase {
                             .withClientId(CLIENT_ID).withClientSecret(CLIENT_SECRET)
                             .withIntrospectionUrl(ENDPOINT.url()).build())
                     .build());
+            elements.add(TokenRealm.builder(CUSTOM_PRINCIPAL_REALM).withPrincipalClaim("sub")
+                    .withOauth2Introspection(TokenRealm.oauth2IntrospectionBuilder()
+                            .withClientId(CLIENT_ID).withClientSecret(CLIENT_SECRET)
+                            .withIntrospectionUrl(ENDPOINT.url()).build()).build());
+            SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, CUSTOM_PRINCIPAL_REALM);
             SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, NAME);
             return elements.toArray(new ConfigurableElement[0]);
         }
@@ -192,14 +274,14 @@ public class OAuth2IntrospectionTokenRealmTestCase {
         }
     }
 
-    private static final class Endpoint {
+    static final class Endpoint {
         private final List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
-        private volatile String response = ACTIVE_RESPONSE;
+        volatile String response = ACTIVE_RESPONSE;
         private HttpServer server;
         private ExecutorService executor;
         private String host;
 
-        private void start(String host) throws Exception {
+        void start(String host) throws Exception {
             this.host = host;
             executor = Executors.newCachedThreadPool(runnable -> {
                 Thread thread = new Thread(runnable, NAME + "-endpoint");
@@ -225,11 +307,11 @@ public class OAuth2IntrospectionTokenRealmTestCase {
             server.start();
         }
 
-        private String url() {
+        String url() {
             return "http://" + NetworkUtils.formatPossibleIpv6Address(host) + ":" + server.getAddress().getPort() + "/introspect";
         }
 
-        private void stop() {
+        void stop() {
             try {
                 if (server != null) {
                     server.stop(0);

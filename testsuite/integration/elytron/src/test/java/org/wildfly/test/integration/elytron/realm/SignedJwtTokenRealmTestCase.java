@@ -117,11 +117,15 @@ public class SignedJwtTokenRealmTestCase {
 
     @Deployment(name = AUTHORIZATION_DEPLOYMENT)
     public static WebArchive authorizationDeployment() {
-        return ShrinkWrap.create(WebArchive.class, AUTHORIZATION_DEPLOYMENT + ".war")
+        return authorizationDeployment(AUTHORIZATION_DEPLOYMENT, NAME);
+    }
+
+    static WebArchive authorizationDeployment(String deploymentName, String domainName) {
+        return ShrinkWrap.create(WebArchive.class, deploymentName + ".war")
                 .addClass(TokenRealmAuthorizationServlet.class)
                 .addAsWebInfResource(SignedJwtTokenRealmTestCase.class.getPackage(),
                         "token-realm-authorization-web.xml", "web.xml")
-                .addAsWebInfResource(Utils.getJBossWebXmlAsset(NAME), "jboss-web.xml")
+                .addAsWebInfResource(Utils.getJBossWebXmlAsset(domainName), "jboss-web.xml")
                 .addAsManifestResource(createPermissionsXmlAsset(new ElytronPermission("getSecurityDomain")), "permissions.xml");
     }
 
