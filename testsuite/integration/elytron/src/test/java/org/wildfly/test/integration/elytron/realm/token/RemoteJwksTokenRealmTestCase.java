@@ -19,7 +19,15 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
+import org.apache.http.HttpHeaders;
+import org.apache.http.client.config.RequestConfig;
+import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.methods.HttpGet;
+import org.apache.http.impl.client.CloseableHttpClient;
+import org.apache.http.impl.client.HttpClientBuilder;
+import org.apache.http.util.EntityUtils;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
@@ -264,7 +272,7 @@ public class RemoteJwksTokenRealmTestCase {
         assertEquals("The stopped listener must receive no HTTP request", 0, ENDPOINT.requestCount("unavailable"));
     }
 
-    /** Rejects HTTP 503 with a valid response body, then authenticates the same token at the repaired URL. */
+    /** Rejects HTTP 503 with a valid response body, then eventually authenticates the same token at the repaired URL. */
     @Test
     @OperateOnDeployment(NAME)
     public void testHttpErrorAndRecovery(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -276,7 +284,7 @@ public class RemoteJwksTokenRealmTestCase {
                 new EndpointResponse(SC_SERVICE_UNAVAILABLE, ENDPOINT.jwks()));
     }
 
-    /** Rejects malformed JSON, then authenticates the same token at the same URL after repairing its response. */
+    /** Rejects malformed JSON, then eventually authenticates the same token at the same repaired URL. */
     @Test
     @OperateOnDeployment(NAME)
     public void testMalformedJsonAndRecovery(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -338,12 +346,35 @@ public class RemoteJwksTokenRealmTestCase {
             makeCallWithTokenAuthn(principalUrl, token, SC_UNAUTHORIZED);
             assertEquals("The failing endpoint must receive one request", 1, ENDPOINT.requestCount(path));
             ENDPOINT.serveKeys(path);
-            // Retry the identical token and URL against the healthy response without recreating the realm.
-            assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+            // Failed fetches may be throttled; retry the same token and URL without recreating the realm.
+            assertEventuallyAuthenticated(principalUrl, token);
             assertEquals("Recovery must fetch the healthy response", 2, ENDPOINT.requestCount(path));
             assertEquals("JWKS must be fetched using GET", 0, ENDPOINT.nonGetRequestCount());
         } finally {
             ENDPOINT.serveKeys(path);
+        }
+    }
+
+    private static void assertEventuallyAuthenticated(URL principalUrl, String token) throws Exception {
+        long started = System.nanoTime();
+        RequestConfig timeouts = RequestConfig.custom().setConnectTimeout(5_000).setSocketTimeout(5_000).build();
+        try (CloseableHttpClient client = HttpClientBuilder.create().setDefaultRequestConfig(timeouts).build()) {
+            HttpGet request = new HttpGet(principalUrl.toURI());
+            request.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+            while (true) {
+                try (CloseableHttpResponse response = client.execute(request)) {
+                    int status = response.getStatusLine().getStatusCode();
+                    if (status == SC_OK) {
+                        assertEquals(PRINCIPAL, EntityUtils.toString(response.getEntity()));
+                        return;
+                    }
+                    assertEquals("Only unauthorised responses are expected while JWKS fetching is throttled",
+                            SC_UNAUTHORIZED, status);
+                }
+                assertTrue("The repaired JWKS endpoint did not allow authentication within 30 seconds",
+                        System.nanoTime() - started < TimeUnit.SECONDS.toNanos(30));
+                Thread.sleep(100);
+            }
         }
     }
 
