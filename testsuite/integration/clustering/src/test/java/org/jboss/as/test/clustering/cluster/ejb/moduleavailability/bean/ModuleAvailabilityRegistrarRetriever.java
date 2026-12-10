@@ -12,6 +12,6 @@ import java.util.Set;
  * @author Richard Achmatowicz
  */
 public interface ModuleAvailabilityRegistrarRetriever {
-    Set<String> getServices() ;
+    Set<String> getServices();
     Set<String> getProviders(Object service);
 }

@@ -6,8 +6,8 @@
 package org.jboss.as.ejb3.local;
 
 import org.jboss.as.ejb3.logging.EjbLogger;
-import org.jboss.as.ejb3.remote.ModuleAvailabilityRegistrar;
-import org.jboss.as.ejb3.remote.ModuleAvailabilityRegistrarListener;
+import org.jboss.as.ejb3.deployment.ModuleAvailabilityRegistrar;
+import org.jboss.as.ejb3.deployment.ModuleAvailabilityRegistrarListener;
 import org.jboss.as.server.ServerEnvironment;
 import org.jboss.ejb.client.Affinity;
 import org.jboss.ejb.client.EJBClientContext;

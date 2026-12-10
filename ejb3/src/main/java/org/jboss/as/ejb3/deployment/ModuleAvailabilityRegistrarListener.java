@@ -2,7 +2,7 @@
  * Copyright The WildFly Authors
  * SPDX-License-Identifier: Apache-2.0
  */
-package org.jboss.as.ejb3.remote;
+package org.jboss.as.ejb3.deployment;
 
 import org.jboss.ejb.client.EJBModuleIdentifier;
 import org.wildfly.clustering.server.GroupMember;

@@ -45,19 +45,19 @@ public class ModuleAvailabilityRegistrarBean implements ServiceProviderRegistrar
 
     @Override
     public ServiceProviderRegistration<Object, GroupMember> register(Object service) {
-        LOGGER.infof("Calling register with identifier %s\n", service);
+        LOGGER.infof("Calling register with identifier %s", service);
         return registrar.register(service);
     }
 
     @Override
     public ServiceProviderRegistration<Object, GroupMember> register(Object service, ServiceProviderRegistrationListener<GroupMember> listener) {
-        LOGGER.infof("Calling register with identifier %s and listener %s\n", service, listener);
+        LOGGER.infof("Calling register with identifier %s and listener %s", service, listener);
         return registrar.register(service, listener);
     }
 
     @Override
     public Registration register(ServiceProviderRegistryListener<Object, GroupMember> listener) {
-        LOGGER.infof("Calling register with global listener %s\n",listener);
+        LOGGER.infof("Calling register with global listener %s",listener);
         return registrar.register(listener);
     }
 
@@ -69,7 +69,7 @@ public class ModuleAvailabilityRegistrarBean implements ServiceProviderRegistrar
 
     @Override
     public Set<GroupMember> getProviders(Object service) {
-        LOGGER.infof("Calling getProviders() with identifier %s\n", service);
+        LOGGER.infof("Calling getProviders() with identifier %s", service);
         return registrar.getProviders(service);
     }
 

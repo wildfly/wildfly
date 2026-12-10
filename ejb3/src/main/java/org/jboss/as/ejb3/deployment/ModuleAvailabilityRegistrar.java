@@ -2,7 +2,7 @@
  * Copyright The WildFly Authors
  * SPDX-License-Identifier: Apache-2.0
  */
-package org.jboss.as.ejb3.remote;
+package org.jboss.as.ejb3.deployment;
 
 import java.util.Set;
 
@@ -27,12 +27,12 @@ public interface ModuleAvailabilityRegistrar {
     /*
      * Returns the providers (nodes) for a given deployed module in the cluster.
      */
-    Set<GroupMember> getProviders(EJBModuleIdentifier service) ;
+    Set<GroupMember> getProviders(EJBModuleIdentifier service);
 
     /*
      * Returns the local provider corresponding to this instance.
      */
-    GroupMember getLocalMember() ;
+    GroupMember getLocalMember();
 
     /*
      * Adds a ModuleAvailabilityRegistrarListener to receive callbacks on module availability-related events.

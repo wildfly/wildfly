@@ -5,7 +5,6 @@
 
 package org.jboss.as.ejb3.deployment;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -14,12 +13,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.jboss.as.ejb3.logging.EjbLogger;
-import org.jboss.as.ejb3.remote.ModuleAvailabilityRegistrar;
-import org.jboss.as.ejb3.remote.ModuleAvailabilityRegistrarListener;
 import org.jboss.as.server.suspend.ServerResumeContext;
 import org.jboss.as.server.suspend.ServerSuspendContext;
 import org.jboss.as.server.suspend.SuspendableActivity;
@@ -55,7 +53,8 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
     private final SuspendableActivity activity;
     // read once, written once (MSC threads)
     private Registration globalServiceProviderRegistration;
-    private final List<ModuleAvailabilityRegistrarListener> listeners = new ArrayList<ModuleAvailabilityRegistrarListener>();
+    // concurrent accesses from add/remove and providersChanged(), no need for lock on copy
+    private final List<ModuleAvailabilityRegistrarListener> listeners = new CopyOnWriteArrayList<ModuleAvailabilityRegistrarListener>();
 
     /**
      * All deployed modules. This is a copy on write map that is updated infrequently and read often.
@@ -346,12 +345,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                     EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarServiceProviderRegistrationListener: Calling modulesAvailable with map = %s", map);
 
-                // copy the listeners under lock (addListener/removeListener concurrent with providersChanged)
-                final List<ModuleAvailabilityRegistrarListener> listeners;
-                synchronized (DeploymentRepositoryService.this) {
-                    listeners = new ArrayList<>(this.listeners);
-                }
-                // call the listeners
+                // call the listeners (CopyOnWrite avoids interference from add/remove)
                 for (ModuleAvailabilityRegistrarListener listener : listeners) {
                     listener.modulesAvailable(map);
                 }
@@ -364,12 +358,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                     EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarServiceProviderRegistrationListener: Calling modulesUnavailable with map = %s", map);
 
-                // copy the listeners under lock (addListener/removeListener concurrent with providersChanged)
-                final List<ModuleAvailabilityRegistrarListener> listeners;
-                synchronized (DeploymentRepositoryService.this) {
-                    listeners = new ArrayList<>(this.listeners);
-                }
-                // call the listeners
+                // call the listeners (CopyOnWrite avoids interference from add/remove)
                 for (ModuleAvailabilityRegistrarListener listener : listeners) {
                     listener.modulesUnavailable(map);
                 }
@@ -507,6 +496,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
 
     private static final class DeploymentHolder {
         final ModuleDeployment deployment;
+        // TODO: this field can be dropped upon merge of WFLY-22481
         final AtomicReference<ServiceProviderRegistration<EJBModuleIdentifier, GroupMember>> registrationReference;
         volatile boolean started = false;
 

@@ -122,7 +122,7 @@ import org.jboss.as.ejb3.local.LocalEJBDiscoveryProviderService;
 import org.jboss.as.ejb3.logging.EjbLogger;
 import org.jboss.as.ejb3.remote.EJBClientContextService;
 import org.jboss.as.ejb3.local.LocalTransportProvider;
-import org.jboss.as.ejb3.remote.ModuleAvailabilityRegistrar;
+import org.jboss.as.ejb3.deployment.ModuleAvailabilityRegistrar;
 import org.jboss.as.ejb3.security.ApplicationSecurityDomainConfig;
 import org.jboss.as.ejb3.suspend.EJBSuspendHandlerService;
 import org.jboss.as.server.AbstractDeploymentChainStep;
@@ -178,7 +178,7 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
     private static final String REMOTING_ENDPOINT_CAPABILITY = "org.wildfly.remoting.endpoint";
 
     // alias for the ServiceProviderRegistrar used by the DeploymentRepository
-    private static NullaryServiceDescriptor<ServiceProviderRegistrar<Object, GroupMember>> MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR = NullaryServiceDescriptor.of("org.wildfly.ejb.remote.module-availability-registrar-service-provider-registrar", (Class<ServiceProviderRegistrar<Object, GroupMember>>) (Class<?>) ServiceProviderRegistrar.class);
+    private static final NullaryServiceDescriptor<ServiceProviderRegistrar<Object, GroupMember>> MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR = NullaryServiceDescriptor.of("org.wildfly.ejb.remote.module-availability-registrar-service-provider-registrar", (Class<ServiceProviderRegistrar<Object, GroupMember>>) (Class<?>) ServiceProviderRegistrar.class);
 
     private final AtomicReference<String> defaultDistinctName;
     private final AtomicBoolean defaultAllowEjbRegex;

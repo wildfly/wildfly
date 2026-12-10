@@ -217,7 +217,6 @@ public class EJBSuspendHandlerService implements Service<EJBSuspendHandlerServic
         }
         if (EjbLogger.ROOT_LOGGER.isTraceEnabled())
             EjbLogger.ROOT_LOGGER.trace("EJBSuspendHandlerService: Resumed");
-        //deploymentRepositoryInjectedValue.getValue().resume();
     }
 
     /**
@@ -306,7 +305,6 @@ public class EJBSuspendHandlerService implements Service<EJBSuspendHandlerServic
             EjbLogger.ROOT_LOGGER.trace("EJBSuspendHandlerService: Calling doneSuspended");
         final ServerActivityCallback oldListener = listener;
         if (oldListener != null && listenerUpdater.compareAndSet(this, oldListener, null)) {
-            //deploymentRepositoryInjectedValue.getValue().suspend();
             oldListener.done();
             EjbLogger.ROOT_LOGGER.suspensionComplete();
             if (EjbLogger.ROOT_LOGGER.isTraceEnabled())
