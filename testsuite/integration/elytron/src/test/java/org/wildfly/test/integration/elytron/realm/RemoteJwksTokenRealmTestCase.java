@@ -5,6 +5,7 @@
 package org.wildfly.test.integration.elytron.realm;
 
 import static jakarta.servlet.http.HttpServletResponse.SC_OK;
+import static jakarta.servlet.http.HttpServletResponse.SC_SERVICE_UNAVAILABLE;
 import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
 import static org.junit.Assert.assertEquals;
@@ -93,7 +94,8 @@ public class RemoteJwksTokenRealmTestCase {
     private static final List<String> ALLOWED_ENDPOINTS = List.of("keys", "unknown", "mismatch", "selection",
             "fallback", "allowlist-control", "no-allowlist", "tls-control-untrusted", "tls-control-hostname",
             "tls-control-any", "tls-control-any-untrusted", "untrusted-default", "untrusted-any",
-            "hostname-default", "hostname-any");
+            "hostname-default", "hostname-any", "unavailable-control", "unavailable",
+            "http-error-control", "http-error", "malformed-control", "malformed");
     private static final List<String> REJECTED_ENDPOINTS = List.of("unlisted");
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
     private static final JwksEndpoint ENDPOINT = new JwksEndpoint();
@@ -248,6 +250,54 @@ public class RemoteJwksTokenRealmTestCase {
         assertTlsRejected(principalUrl, "untrusted-any");
     }
 
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testUnavailableEndpoint(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertRemotePrincipal(principalUrl, "unavailable-control");
+        String token = ENDPOINT.token("unavailable", FIRST_KEY_ID, ENDPOINT.firstKeys);
+        // Stop a known working listener; the new path has no cached keys to mask its unavailability.
+        ENDPOINT.servers.remove("unavailable").stop(0);
+        makeCallWithTokenAuthn(principalUrl, token, SC_UNAUTHORIZED);
+        assertEquals("The stopped listener must receive no HTTP request", 0, ENDPOINT.requests.get("unavailable").get());
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testHttpErrorAndRecovery(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertRemotePrincipal(principalUrl, "http-error-control");
+        // Keep the valid JWKS body: only the HTTP status makes the fetch fail.
+        assertEndpointRecovery(principalUrl, "http-error",
+                new EndpointResponse(SC_SERVICE_UNAVAILABLE, ENDPOINT.jwks()));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testMalformedJsonAndRecovery(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertRemotePrincipal(principalUrl, "malformed-control");
+        assertEndpointRecovery(principalUrl, "malformed",
+                new EndpointResponse(SC_OK, "{\"keys\":[".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static void assertEndpointRecovery(URL principalUrl, String path, EndpointResponse failure) throws Exception {
+        assertEquals("Failure must use an unfetched endpoint", 0, ENDPOINT.requests.get(path).get());
+        String token = ENDPOINT.token(path, FIRST_KEY_ID, ENDPOINT.firstKeys);
+        ENDPOINT.responses.put(path, failure);
+        try {
+            makeCallWithTokenAuthn(principalUrl, token, SC_UNAUTHORIZED);
+            assertEquals("The failing endpoint must receive one request", 1, ENDPOINT.requests.get(path).get());
+            ENDPOINT.responses.remove(path);
+            // Retry the identical token and URL against the healthy response without recreating the realm.
+            assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+            assertEquals("Recovery must fetch the healthy response", 2, ENDPOINT.requests.get(path).get());
+            assertEquals("JWKS must be fetched using GET", 0, ENDPOINT.nonGetRequests.get());
+        } finally {
+            ENDPOINT.responses.remove(path);
+        }
+    }
+
     private static void assertTlsRejected(URL principalUrl, String path) throws Exception {
         String listener = JwksEndpoint.listener(path);
         int attempts = ENDPOINT.tlsAttempts.get(listener).get();
@@ -336,11 +386,16 @@ public class RemoteJwksTokenRealmTestCase {
         }
     }
 
+    private record EndpointResponse(int status, byte[] body) {
+    }
+
     private static final class JwksEndpoint {
         private final Map<String, AtomicInteger> requests = new ConcurrentHashMap<>();
+        private final Map<String, EndpointResponse> responses = new ConcurrentHashMap<>();
         private final AtomicInteger nonGetRequests = new AtomicInteger();
         private final Map<String, AtomicInteger> tlsAttempts = new ConcurrentHashMap<>();
         private final Map<String, HttpsServer> servers = new LinkedHashMap<>();
+        private final Map<String, Integer> ports = new LinkedHashMap<>();
         private Path directory;
         private String host;
         private ExecutorService executor;
@@ -353,6 +408,8 @@ public class RemoteJwksTokenRealmTestCase {
         private void start(String host) throws Exception {
             this.host = host;
             requests.clear();
+            responses.clear();
+            ports.clear();
             tlsAttempts.clear();
             nonGetRequests.set(0);
             directory = Files.createTempDirectory(Path.of("target"), NAME + "-").toAbsolutePath();
@@ -381,6 +438,7 @@ public class RemoteJwksTokenRealmTestCase {
             startListener("trusted", trusted);
             startListener("untrusted", untrusted);
             startListener("hostname", mismatch);
+            startListener("unavailable", trusted);
         }
 
         private static SelfSignedX509CertificateAndSigningKey identity(GeneralName alternativeName) {
@@ -404,6 +462,7 @@ public class RemoteJwksTokenRealmTestCase {
             ssl.init(keyManagers.getKeyManagers(), null, null);
             HttpsServer server = HttpsServer.create(new InetSocketAddress(InetAddress.getByName(host), 0), 0);
             servers.put(name, server);
+            ports.put(name, server.getAddress().getPort());
             AtomicInteger attempts = new AtomicInteger();
             tlsAttempts.put(name, attempts);
             server.setHttpsConfigurator(new HttpsConfigurator(ssl) {
@@ -414,8 +473,7 @@ public class RemoteJwksTokenRealmTestCase {
                 }
             });
             server.setExecutor(executor);
-            byte[] response = ("{\"keys\":[" + jwk(FIRST_KEY_ID, firstKeys) + "," + jwk(SECOND_KEY_ID, secondKeys) + "]}")
-                    .getBytes(StandardCharsets.UTF_8);
+            byte[] response = jwks();
             List<String> paths = new ArrayList<>(ALLOWED_ENDPOINTS);
             paths.addAll(REJECTED_ENDPOINTS);
             for (String path : paths) {
@@ -433,21 +491,30 @@ public class RemoteJwksTokenRealmTestCase {
                         if (!"GET".equals(exchange.getRequestMethod())) {
                             nonGetRequests.incrementAndGet();
                         }
+                        EndpointResponse selected = responses.getOrDefault(path, new EndpointResponse(SC_OK, pathResponse));
                         exchange.getResponseHeaders().set("Content-Type", "application/json");
-                        exchange.sendResponseHeaders(SC_OK, pathResponse.length);
-                        exchange.getResponseBody().write(pathResponse);
+                        exchange.sendResponseHeaders(selected.status(), selected.body().length);
+                        exchange.getResponseBody().write(selected.body());
                     }
                 });
             }
             server.start();
         }
 
+        private byte[] jwks() {
+            return ("{\"keys\":[" + jwk(FIRST_KEY_ID, firstKeys) + "," + jwk(SECOND_KEY_ID, secondKeys) + "]}")
+                    .getBytes(StandardCharsets.UTF_8);
+        }
+
         private String url(String path) {
             return "https://" + NetworkUtils.formatPossibleIpv6Address(host) + ":"
-                    + servers.get(listener(path)).getAddress().getPort() + "/" + path;
+                    + ports.get(listener(path)) + "/" + path;
         }
 
         private static String listener(String path) {
+            if (path.startsWith("unavailable")) {
+                return "unavailable";
+            }
             if (path.startsWith("untrusted-")) {
                 return "untrusted";
             }
@@ -489,6 +556,8 @@ public class RemoteJwksTokenRealmTestCase {
                     server.stop(0);
                 }
                 servers.clear();
+                ports.clear();
+                responses.clear();
                 if (executor != null) {
                     executor.shutdownNow();
                     executor = null;
