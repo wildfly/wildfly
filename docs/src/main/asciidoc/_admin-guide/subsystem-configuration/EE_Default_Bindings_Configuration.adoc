@@ -38,7 +38,7 @@ Above bindings become application dependencies upon deployment. However in some 
 they might not be required or covered by non-default resources. In such case default binding could be:
 [.result]
 ====
-* rewriten - to point to user configured resource( :write-attribute(name=...,value=...) )
+* rewritten - to point to user configured resource( :write-attribute(name=...,value=...) )
 * undefined - if there is no need for runtime dependency( :undefine-attribute(name=...) )
 ====
 
