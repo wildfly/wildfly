@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,6 +40,7 @@ import javax.net.ssl.SSLContext;
 import javax.security.auth.x500.X500Principal;
 
 import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
@@ -82,13 +84,16 @@ public class RemoteJwksTokenRealmTestCase {
     private static final String NAME = "remote-jwks-token-realm";
     private static final String COMBINED_REALM = NAME + "-combined";
     private static final String NO_ALLOWLIST_REALM = NAME + "-no-allowlist";
+    private static final String ANY_HOSTNAME_REALM = NAME + "-any-hostname";
     private static final String PRINCIPAL = "remote-user@wildfly.org";
     private static final String PASSWORD = "test-password";
     private static final String FIRST_KEY_ID = "first-remote-signer";
     private static final String SECOND_KEY_ID = "second-remote-signer";
     private static final String LOCAL_ONLY_KEY_ID = "local-only-signer";
     private static final List<String> ALLOWED_ENDPOINTS = List.of("keys", "unknown", "mismatch", "selection",
-            "fallback", "allowlist-control", "no-allowlist");
+            "fallback", "allowlist-control", "no-allowlist", "tls-control-untrusted", "tls-control-hostname",
+            "tls-control-any", "tls-control-any-untrusted", "untrusted-default", "untrusted-any",
+            "hostname-default", "hostname-any");
     private static final List<String> REJECTED_ENDPOINTS = List.of("unlisted");
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
     private static final JwksEndpoint ENDPOINT = new JwksEndpoint();
@@ -106,6 +111,11 @@ public class RemoteJwksTokenRealmTestCase {
     @Deployment(name = NO_ALLOWLIST_REALM)
     public static WebArchive noAllowlistDeployment() {
         return SignedJwtTokenRealmTestCase.deployment(NO_ALLOWLIST_REALM);
+    }
+
+    @Deployment(name = ANY_HOSTNAME_REALM)
+    public static WebArchive anyHostnameDeployment() {
+        return SignedJwtTokenRealmTestCase.deployment(ANY_HOSTNAME_REALM);
     }
 
     @Test
@@ -205,6 +215,47 @@ public class RemoteJwksTokenRealmTestCase {
         assertEquals("An absent allowlist must prevent endpoint contact", 0, ENDPOINT.requests.get("no-allowlist").get());
     }
 
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testUntrustedCertificate(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertRemotePrincipal(principalUrl, "tls-control-untrusted");
+        assertTlsRejected(principalUrl, "untrusted-default");
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testHostnameMismatch(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertRemotePrincipal(principalUrl, "tls-control-hostname");
+        assertTlsRejected(principalUrl, "hostname-default");
+    }
+
+    @Test
+    @OperateOnDeployment(ANY_HOSTNAME_REALM)
+    public void testAnyHostnamePolicy(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertRemotePrincipal(principalUrl, "tls-control-any");
+        // The certificate is trusted but has only an unrelated DNS SAN, rather than the endpoint's IP SAN.
+        assertRemotePrincipal(principalUrl, "hostname-any");
+    }
+
+    @Test
+    @OperateOnDeployment(ANY_HOSTNAME_REALM)
+    public void testAnyHostnamePolicyRetainsTrust(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl);
+        assertRemotePrincipal(principalUrl, "tls-control-any-untrusted");
+        assertTlsRejected(principalUrl, "untrusted-any");
+    }
+
+    private static void assertTlsRejected(URL principalUrl, String path) throws Exception {
+        String listener = JwksEndpoint.listener(path);
+        int attempts = ENDPOINT.tlsAttempts.get(listener).get();
+        makeCallWithTokenAuthn(principalUrl, ENDPOINT.token(path, FIRST_KEY_ID, ENDPOINT.firstKeys), SC_UNAUTHORIZED);
+        assertTrue("TLS rejection must follow an actual connection attempt", ENDPOINT.tlsAttempts.get(listener).get() > attempts);
+        assertEquals("TLS rejection must prevent the HTTP request", 0, ENDPOINT.requests.get(path).get());
+    }
+
     private static void assertRemotePrincipal(URL principalUrl, String path) throws Exception {
         assertEquals("Each case must start with an unfetched endpoint", 0, ENDPOINT.requests.get(path).get());
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
@@ -240,7 +291,8 @@ public class RemoteJwksTokenRealmTestCase {
             String allowed = String.join(" ", ALLOWED_ENDPOINTS.stream().map(ENDPOINT::url).toList());
             return new SystemProperty[] {
                     new DefaultSystemProperty("wildfly.elytron.jwt.allowed.jku.values." + NAME, allowed),
-                    new DefaultSystemProperty("wildfly.elytron.jwt.allowed.jku.values." + COMBINED_REALM, allowed)
+                    new DefaultSystemProperty("wildfly.elytron.jwt.allowed.jku.values." + COMBINED_REALM, allowed),
+                    new DefaultSystemProperty("wildfly.elytron.jwt.allowed.jku.values." + ANY_HOSTNAME_REALM, allowed)
             };
         }
     }
@@ -257,11 +309,17 @@ public class RemoteJwksTokenRealmTestCase {
             elements.add(SimpleTrustManager.builder().withName(NAME).withKeyStore(NAME).build());
             elements.add(SimpleClientSslContext.builder().withName(NAME).withTrustManager(NAME).build());
             elements.add(TokenRealm.builder(NAME)
-                    .withJwt(TokenRealm.jwtBuilder().withClientSslContext(NAME)
+                    .withJwt(TokenRealm.jwtBuilder().withClientSslContext(NAME).withHostNameVerificationPolicy("DEFAULT")
                             .withIssuer(SignedJwtTokenRealmTestCase.ISSUER)
                             .withAudience(SignedJwtTokenRealmTestCase.AUDIENCE).build())
                     .build());
             SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, NAME);
+            elements.add(TokenRealm.builder(ANY_HOSTNAME_REALM)
+                    .withJwt(TokenRealm.jwtBuilder().withClientSslContext(NAME).withHostNameVerificationPolicy("ANY")
+                            .withIssuer(SignedJwtTokenRealmTestCase.ISSUER)
+                            .withAudience(SignedJwtTokenRealmTestCase.AUDIENCE).build())
+                    .build());
+            SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, ANY_HOSTNAME_REALM);
             for (String realm : List.of(COMBINED_REALM, NO_ALLOWLIST_REALM)) {
                 elements.add(TokenRealm.builder(realm)
                         .withJwt(TokenRealm.jwtBuilder().withClientSslContext(NAME)
@@ -281,9 +339,10 @@ public class RemoteJwksTokenRealmTestCase {
     private static final class JwksEndpoint {
         private final Map<String, AtomicInteger> requests = new ConcurrentHashMap<>();
         private final AtomicInteger nonGetRequests = new AtomicInteger();
+        private final Map<String, AtomicInteger> tlsAttempts = new ConcurrentHashMap<>();
+        private final Map<String, HttpsServer> servers = new LinkedHashMap<>();
         private Path directory;
         private String host;
-        private HttpsServer server;
         private ExecutorService executor;
         private KeyPair firstKeys;
         private KeyPair secondKeys;
@@ -294,6 +353,7 @@ public class RemoteJwksTokenRealmTestCase {
         private void start(String host) throws Exception {
             this.host = host;
             requests.clear();
+            tlsAttempts.clear();
             nonGetRequests.set(0);
             directory = Files.createTempDirectory(Path.of("target"), NAME + "-").toAbsolutePath();
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
@@ -303,33 +363,55 @@ public class RemoteJwksTokenRealmTestCase {
             defaultKeys = generator.generateKeyPair();
             localKeys = generator.generateKeyPair();
             expiresAt = Instant.now().getEpochSecond() + 3600;
-            ZonedDateTime now = ZonedDateTime.now();
-            SelfSignedX509CertificateAndSigningKey identity = SelfSignedX509CertificateAndSigningKey.builder()
-                    .setDn(new X500Principal("CN=JWKS test endpoint"))
-                    .setKeyAlgorithmName("RSA").setKeySize(2048).setSignatureAlgorithmName("SHA256withRSA")
-                    .setNotValidBefore(now.minusDays(1)).setNotValidAfter(now.plusDays(30))
-                    .addExtension(new SubjectAlternativeNamesExtension(false, List.of(new GeneralName.IPAddress(host))))
-                    .build();
-            X509Certificate certificate = identity.getSelfSignedCertificate();
+            SelfSignedX509CertificateAndSigningKey trusted = identity(new GeneralName.IPAddress(host));
+            SelfSignedX509CertificateAndSigningKey untrusted = identity(new GeneralName.IPAddress(host));
+            SelfSignedX509CertificateAndSigningKey mismatch = identity(new GeneralName.DNSName("unrelated.wildfly.test"));
             KeyStore trust = KeyStore.getInstance("PKCS12");
             trust.load(null, null);
-            trust.setCertificateEntry("jwks-server", certificate);
+            trust.setCertificateEntry("jwks-server", trusted.getSelfSignedCertificate());
+            trust.setCertificateEntry("jwks-mismatched-host", mismatch.getSelfSignedCertificate());
             try (var out = Files.newOutputStream(directory.resolve("trust.p12"))) {
                 trust.store(out, PASSWORD.toCharArray());
             }
-            KeyStore keys = KeyStore.getInstance("PKCS12");
-            keys.load(null, null);
-            keys.setKeyEntry("jwks-server", identity.getSigningKey(), PASSWORD.toCharArray(), new X509Certificate[] { certificate });
-            KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            keyManagers.init(keys, PASSWORD.toCharArray());
-            SSLContext ssl = SSLContext.getInstance("TLS");
-            ssl.init(keyManagers.getKeyManagers(), null, null);
-            server = HttpsServer.create(new InetSocketAddress(InetAddress.getByName(host), 0), 0);
-            server.setHttpsConfigurator(new HttpsConfigurator(ssl));
             executor = Executors.newCachedThreadPool(runnable -> {
                 Thread thread = new Thread(runnable, NAME + "-https");
                 thread.setDaemon(true);
                 return thread;
+            });
+            startListener("trusted", trusted);
+            startListener("untrusted", untrusted);
+            startListener("hostname", mismatch);
+        }
+
+        private static SelfSignedX509CertificateAndSigningKey identity(GeneralName alternativeName) {
+            ZonedDateTime now = ZonedDateTime.now();
+            return SelfSignedX509CertificateAndSigningKey.builder()
+                    .setDn(new X500Principal("CN=JWKS test endpoint"))
+                    .setKeyAlgorithmName("RSA").setKeySize(2048).setSignatureAlgorithmName("SHA256withRSA")
+                    .setNotValidBefore(now.minusDays(1)).setNotValidAfter(now.plusDays(30))
+                    .addExtension(new SubjectAlternativeNamesExtension(false, List.of(alternativeName)))
+                    .build();
+        }
+
+        private void startListener(String name, SelfSignedX509CertificateAndSigningKey identity) throws Exception {
+            KeyStore keys = KeyStore.getInstance("PKCS12");
+            keys.load(null, null);
+            keys.setKeyEntry("jwks-server", identity.getSigningKey(), PASSWORD.toCharArray(),
+                    new X509Certificate[] { identity.getSelfSignedCertificate() });
+            KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            keyManagers.init(keys, PASSWORD.toCharArray());
+            SSLContext ssl = SSLContext.getInstance("TLS");
+            ssl.init(keyManagers.getKeyManagers(), null, null);
+            HttpsServer server = HttpsServer.create(new InetSocketAddress(InetAddress.getByName(host), 0), 0);
+            servers.put(name, server);
+            AtomicInteger attempts = new AtomicInteger();
+            tlsAttempts.put(name, attempts);
+            server.setHttpsConfigurator(new HttpsConfigurator(ssl) {
+                @Override
+                public void configure(HttpsParameters parameters) {
+                    attempts.incrementAndGet();
+                    super.configure(parameters);
+                }
             });
             server.setExecutor(executor);
             byte[] response = ("{\"keys\":[" + jwk(FIRST_KEY_ID, firstKeys) + "," + jwk(SECOND_KEY_ID, secondKeys) + "]}")
@@ -337,6 +419,9 @@ public class RemoteJwksTokenRealmTestCase {
             List<String> paths = new ArrayList<>(ALLOWED_ENDPOINTS);
             paths.addAll(REJECTED_ENDPOINTS);
             for (String path : paths) {
+                if (!name.equals(listener(path))) {
+                    continue;
+                }
                 byte[] pathResponse = "no-allowlist".equals(path)
                         ? ("{\"keys\":[" + jwk(FIRST_KEY_ID, localKeys) + "]}").getBytes(StandardCharsets.UTF_8)
                         : response;
@@ -358,7 +443,18 @@ public class RemoteJwksTokenRealmTestCase {
         }
 
         private String url(String path) {
-            return "https://" + NetworkUtils.formatPossibleIpv6Address(host) + ":" + server.getAddress().getPort() + "/" + path;
+            return "https://" + NetworkUtils.formatPossibleIpv6Address(host) + ":"
+                    + servers.get(listener(path)).getAddress().getPort() + "/" + path;
+        }
+
+        private static String listener(String path) {
+            if (path.startsWith("untrusted-")) {
+                return "untrusted";
+            }
+            if (path.startsWith("hostname-")) {
+                return "hostname";
+            }
+            return "trusted";
         }
 
         private String token(String path, String keyId, KeyPair signer) throws Exception {
@@ -389,10 +485,10 @@ public class RemoteJwksTokenRealmTestCase {
 
         private void stop() throws Exception {
             try {
-                if (server != null) {
+                for (HttpsServer server : servers.values()) {
                     server.stop(0);
-                    server = null;
                 }
+                servers.clear();
                 if (executor != null) {
                     executor.shutdownNow();
                     executor = null;
