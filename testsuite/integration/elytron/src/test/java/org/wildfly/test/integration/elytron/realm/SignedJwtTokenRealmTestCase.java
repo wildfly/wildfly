@@ -222,6 +222,52 @@ public class SignedJwtTokenRealmTestCase {
 
     @Test
     @OperateOnDeployment(NAME)
+    public void testValidLifetime(@ArquillianResource URL deploymentUrl) throws Exception {
+        long now = Instant.now().getEpochSecond();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl(deploymentUrl),
+                createJwtWithTimeClaims(now + 3600, now - 3600), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testExpiredToken(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        long now = Instant.now().getEpochSecond();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                createJwtWithTimeClaims(now + 3600, now - 3600), SC_OK));
+
+        // Change only exp, keeping nbf earlier than the expired token's expiry.
+        makeCallWithTokenAuthn(principalUrl, createJwtWithTimeClaims(now - 1800, now - 3600), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testFutureNotBefore(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        long now = Instant.now().getEpochSecond();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                createJwtWithTimeClaims(now + 3600, now - 3600), SC_OK));
+
+        // Change only nbf, keeping it earlier than the unchanged future expiry.
+        makeCallWithTokenAuthn(principalUrl, createJwtWithTimeClaims(now + 3600, now + 1800), SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testAbsentTimeClaims(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        long now = Instant.now().getEpochSecond();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                createJwtWithTimeClaims(now + 3600, now - 3600), SC_OK));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                createJwtWithTimeClaims(null, now - 3600), SC_OK));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl,
+                createJwtWithTimeClaims(now + 3600, null), SC_OK));
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, createJwtWithTimeClaims(null, null), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
     public void testWrongSigningKey(@ArquillianResource URL deploymentUrl) throws Exception {
         URL principalUrl = principalUrl(deploymentUrl);
         String token = createSignedJwt();
@@ -333,8 +379,18 @@ public class SignedJwtTokenRealmTestCase {
     }
 
     private static String createSignedJwt(PrivateKey privateKey, String keyId, String algorithm) throws Exception {
+        return createSignedJwt(privateKey, keyId, algorithm, Instant.now().getEpochSecond() + 3600, null);
+    }
+
+    private static String createJwtWithTimeClaims(Long expiresAt, Long notBefore) throws Exception {
+        return createSignedJwt(signingKeys.getPrivate(), null, "RS256", expiresAt, notBefore);
+    }
+
+    private static String createSignedJwt(PrivateKey privateKey, String keyId, String algorithm,
+            Long expiresAt, Long notBefore) throws Exception {
         String claims = "{\"username\":\"" + PRINCIPAL + "\",\"iss\":\"" + ISSUER + "\",\"aud\":\"" + AUDIENCE
-                + "\",\"exp\":" + (Instant.now().getEpochSecond() + 3600) + ",\"groups\":[\"userA\"]}";
+                + "\"" + (expiresAt == null ? "" : ",\"exp\":" + expiresAt)
+                + (notBefore == null ? "" : ",\"nbf\":" + notBefore) + ",\"groups\":[\"userA\"]}";
         String signingInput = encodedHeader(keyId, algorithm) + "."
                 + BASE64_URL.encodeToString(claims.getBytes(StandardCharsets.UTF_8));
         return signJwt(signingInput, privateKey, algorithm);
