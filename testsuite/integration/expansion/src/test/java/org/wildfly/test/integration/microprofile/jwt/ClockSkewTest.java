@@ -78,7 +78,7 @@ public class ClockSkewTest {
     }
 
     private Response callEcho(String token) {
-        String uri = baseURL.toExternalForm() + "/rest/Sample/subscription";
+        String uri = baseURL.toExternalForm() + "rest/Sample/subscription";
         WebTarget echoEndpointTarget = ClientBuilder.newClient().target(uri);
         return echoEndpointTarget.request(TEXT_PLAIN).header(HttpHeaders.AUTHORIZATION, "Bearer " + token).get();
     }

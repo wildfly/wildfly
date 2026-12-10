@@ -48,8 +48,8 @@ public class MicrometerMultipleWarTestCase extends BaseMicrometerMultipleTestCas
     public void checkPingCount(@ArquillianResource @OperateOnDeployment(SERVICE_ONE) URL serviceOne,
                                @ArquillianResource @OperateOnDeployment(SERVICE_TWO) URL serviceTwo)
             throws URISyntaxException, InterruptedException {
-        makeRequests(new URI(String.format("%s/%s", serviceOne, DuplicateMetricResource1.TAG)));
-        makeRequests(new URI(String.format("%s/%s", serviceTwo, DuplicateMetricResource2.TAG)));
+        makeRequests(new URI(String.format("%s%s", serviceOne, DuplicateMetricResource1.TAG)));
+        makeRequests(new URI(String.format("%s%s", serviceTwo, DuplicateMetricResource2.TAG)));
 
         otelCollector.assertMetrics(prometheusMetrics -> {
             List<PrometheusMetric> results = otelCollector.getMetricsByName(prometheusMetrics,
