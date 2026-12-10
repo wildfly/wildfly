@@ -2,18 +2,18 @@
  * Copyright The WildFly Authors
  * SPDX-License-Identifier: Apache-2.0
  */
-package org.wildfly.test.integration.elytron.realm;
+package org.wildfly.test.integration.elytron.realm.token;
 
 import static jakarta.servlet.http.HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
 import static jakarta.servlet.http.HttpServletResponse.SC_OK;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-import static org.wildfly.test.integration.elytron.realm.OAuth2IntrospectionTokenRealmTestCase.CLIENT_ID;
-import static org.wildfly.test.integration.elytron.realm.OAuth2IntrospectionTokenRealmTestCase.CLIENT_SECRET;
-import static org.wildfly.test.integration.elytron.realm.OAuth2IntrospectionTokenRealmTestCase.PRINCIPAL;
-import static org.wildfly.test.integration.elytron.realm.OAuth2IntrospectionTokenRealmTestCase.TOKEN;
-import static org.wildfly.test.integration.elytron.realm.OAuth2IntrospectionTokenRealmTestCase.assertRequest;
+import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.CLIENT_ID;
+import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.CLIENT_SECRET;
+import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.PRINCIPAL;
+import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.TOKEN;
+import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.assertRequest;
 
 import java.net.URL;
 import java.nio.file.Files;
@@ -46,7 +46,7 @@ import org.junit.runner.RunWith;
 import org.wildfly.security.x500.GeneralName;
 import org.wildfly.security.x500.cert.SelfSignedX509CertificateAndSigningKey;
 import org.wildfly.security.x500.cert.SubjectAlternativeNamesExtension;
-import org.wildfly.test.integration.elytron.realm.OAuth2IntrospectionTokenRealmTestCase.Endpoint;
+import org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.Endpoint;
 import org.wildfly.test.security.common.AbstractElytronSetupTask;
 import org.wildfly.test.security.common.elytron.ConfigurableElement;
 import org.wildfly.test.security.common.elytron.CredentialReference;

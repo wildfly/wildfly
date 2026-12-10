@@ -2,7 +2,7 @@
  * Copyright The WildFly Authors
  * SPDX-License-Identifier: Apache-2.0
  */
-package org.wildfly.test.integration.elytron.realm;
+package org.wildfly.test.integration.elytron.realm.token;
 
 import static jakarta.servlet.http.HttpServletResponse.SC_OK;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;

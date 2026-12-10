@@ -2,7 +2,7 @@
  * Copyright The WildFly Authors
  * SPDX-License-Identifier: Apache-2.0
  */
-package org.wildfly.test.integration.elytron.realm;
+package org.wildfly.test.integration.elytron.realm.token;
 
 import java.io.IOException;
 import java.io.PrintWriter;
