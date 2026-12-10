@@ -16,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -191,6 +192,31 @@ public class OAuth2IntrospectionTokenRealmTestCase {
         ENDPOINT.response = "{" + CLAIMS + "}";
         makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_UNAUTHORIZED);
         assertRequest(TOKEN, 2);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testIntrospectionClaimSemantics(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(TOKEN, 1);
+
+        // Introspection trusts active; these returned claims are not independently JWT-validated.
+        String[] additionalClaims = {
+                "\"iss\":\"unlisted-introspection-issuer\"",
+                "\"aud\":\"unlisted-introspection-audience\"",
+                "\"exp\":1",
+                "\"nbf\":" + (Instant.now().getEpochSecond() + 3600)
+        };
+        for (int i = 0; i < additionalClaims.length; i++) {
+            ENDPOINT.response = "{\"active\":true," + CLAIMS + "," + additionalClaims[i] + "}";
+            assertActive(deploymentUrl, TOKEN);
+            assertRequest(TOKEN, i + 2);
+        }
+
+        // Change only active after the final successful response, keeping the same opaque token.
+        ENDPOINT.response = ENDPOINT.response.replace("\"active\":true", "\"active\":false");
+        makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_UNAUTHORIZED);
+        assertRequest(TOKEN, additionalClaims.length + 2);
     }
 
     private static void assertActive(URL deploymentUrl, String token) throws Exception {
