@@ -4,9 +4,7 @@
  */
 package org.wildfly.test.integration.elytron.realm.token;
 
-import static jakarta.servlet.http.HttpServletResponse.SC_OK;
-import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
-import static org.junit.Assert.assertEquals;
+import static org.apache.http.HttpStatus.SC_OK;
 
 import java.net.URL;
 import java.util.ArrayList;
@@ -17,10 +15,8 @@ import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
-import org.jboss.as.arquillian.api.ServerSetupTask;
-import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.test.integration.security.common.CoreUtils;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.wildfly.test.security.common.AbstractElytronSetupTask;
@@ -31,10 +27,13 @@ import org.wildfly.test.stabilitylevel.StabilityServerSetupSnapshotRestoreTasks;
 
 /**
  * Application-visible introspection principal transformation, requiring Community stability.
+ *
+ * @author <a href="mailto:darran.lofthouse@jboss.com">Darran Lofthouse</a>
  */
 @RunWith(Arquillian.class)
 @RunAsClient
 @ServerSetup({
+        // Community is required for the token-realm principal-transformer attribute.
         StabilityServerSetupSnapshotRestoreTasks.Community.class,
         OAuth2IntrospectionPrincipalTransformerTestCase.EndpointSetupTask.class,
         OAuth2IntrospectionPrincipalTransformerTestCase.ElytronSetupTask.class
@@ -42,38 +41,40 @@ import org.wildfly.test.stabilitylevel.StabilityServerSetupSnapshotRestoreTasks;
 public class OAuth2IntrospectionPrincipalTransformerTestCase {
 
     private static final String NAME = "oauth2-introspection-principal-transformer";
-    private static final OAuth2IntrospectionTokenRealmTestCase.Endpoint ENDPOINT =
-            new OAuth2IntrospectionTokenRealmTestCase.Endpoint();
+    private static final TokenEndpoint ENDPOINT = new TokenEndpoint();
 
+    /** Active introspection authentication with the suffix-removing principal transformer. */
     @Deployment
     public static WebArchive deployment() {
-        return SignedJwtTokenRealmTestCase.deployment(NAME);
+        return TokenRealmTestSupport.deployment(NAME);
     }
 
+    /** Transforms the active introspection response's principal into the principal visible to the application. */
     @Test
     public void testPrincipalTransformation(@ArquillianResource URL deploymentUrl) throws Exception {
-        assertEquals("introspected-user", makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl),
-                OAuth2IntrospectionTokenRealmTestCase.TOKEN, SC_OK));
-        OAuth2IntrospectionTokenRealmTestCase.assertRequest(ENDPOINT, OAuth2IntrospectionTokenRealmTestCase.TOKEN, 1);
+        ENDPOINT.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
+        TokenRealmTestSupport.assertPrincipal(deploymentUrl, IntrospectionTestSupport.TOKEN, "introspected-user");
+        IntrospectionTestSupport.assertRequest(ENDPOINT, IntrospectionTestSupport.TOKEN, 1);
     }
 
-    static class EndpointSetupTask implements ServerSetupTask {
-        @Override
-        public void setup(ManagementClient managementClient, String containerId) throws Exception {
-            try {
-                ENDPOINT.start(CoreUtils.stripSquareBrackets(managementClient.getMgmtAddress()));
-            } catch (Exception | Error e) {
-                ENDPOINT.stop();
-                throw e;
-            }
-        }
-
-        @Override
-        public void tearDown(ManagementClient managementClient, String containerId) {
-            ENDPOINT.stop();
+    @After
+    public void verifyEndpoint() {
+        try {
+            ENDPOINT.assertConfigured();
+        } finally {
+            ENDPOINT.reset();
         }
     }
 
+    /** Starts an isolated HTTP introspection endpoint with explicitly selected responses. */
+    static class EndpointSetupTask extends TokenEndpointSetupTask {
+        @Override
+        protected void startEndpoints(String host) throws Exception {
+            start(ENDPOINT, host, null);
+        }
+    }
+
+    /** Configures introspection with a suffix-removing principal-transformer and HTTP bearer authentication. */
     static class ElytronSetupTask extends AbstractElytronSetupTask {
         @Override
         protected ConfigurableElement[] getConfigurableElements() {
@@ -82,10 +83,10 @@ public class OAuth2IntrospectionPrincipalTransformerTestCase {
                     .withPattern("(.*)@wildfly\\.org").withReplacement("$1").build());
             elements.add(TokenRealm.builder(NAME).withPrincipalTransformer(NAME)
                     .withOauth2Introspection(TokenRealm.oauth2IntrospectionBuilder()
-                            .withClientId(OAuth2IntrospectionTokenRealmTestCase.CLIENT_ID)
-                            .withClientSecret(OAuth2IntrospectionTokenRealmTestCase.CLIENT_SECRET)
-                            .withIntrospectionUrl(ENDPOINT.url()).build()).build());
-            SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, NAME);
+                            .withClientId(IntrospectionTestSupport.CLIENT_ID)
+                            .withClientSecret(IntrospectionTestSupport.CLIENT_SECRET)
+                            .withIntrospectionUrl(ENDPOINT.url("/introspect")).build()).build());
+            TokenRealmTestSupport.addHttpAuthentication(elements, NAME);
             return elements.toArray(new ConfigurableElement[0]);
         }
     }

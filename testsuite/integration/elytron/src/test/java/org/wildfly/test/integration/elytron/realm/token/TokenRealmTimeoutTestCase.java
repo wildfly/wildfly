@@ -6,58 +6,32 @@ package org.wildfly.test.integration.elytron.realm.token;
 
 import static org.apache.http.HttpStatus.SC_INTERNAL_SERVER_ERROR;
 import static org.apache.http.HttpStatus.SC_UNAUTHORIZED;
-import static org.junit.Assert.assertTrue;
 import static org.jboss.as.test.shared.CliUtils.asAbsolutePath;
+import static org.junit.Assert.assertTrue;
 
 import java.io.File;
-import java.io.IOException;
-import java.math.BigInteger;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
-import java.security.KeyStore;
-import java.security.Signature;
-import java.security.cert.X509Certificate;
-import java.security.interfaces.RSAPublicKey;
+import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
-import java.util.Base64.Encoder;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
-import javax.security.auth.x500.X500Principal;
-
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
-import org.jboss.as.arquillian.api.ServerSetupTask;
-import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.network.NetworkUtils;
 import org.jboss.as.test.integration.security.common.AbstractSystemPropertiesServerSetupTask;
-import org.jboss.as.test.integration.security.common.CoreUtils;
 import org.jboss.as.test.integration.security.common.Utils;
-import org.jboss.shrinkwrap.api.ShrinkWrap;
-import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 import org.wildfly.security.auth.permission.LoginPermission;
+import org.wildfly.security.x500.GeneralName;
 import org.wildfly.security.x500.cert.SelfSignedX509CertificateAndSigningKey;
 import org.wildfly.test.security.common.AbstractElytronSetupTask;
 import org.wildfly.test.security.common.elytron.ConfigurableElement;
@@ -97,7 +71,7 @@ import org.wildfly.test.undertow.common.UndertowApplicationSecurityDomain;
 @RunWith(Arquillian.class)
 @RunAsClient
 @ServerSetup({
-        // The timeout attributes are Preview, the stability level must be set before the realms are added.
+        // Preview is required for the JWT and introspection read-timeout attributes configured below.
         StabilityServerSetupSnapshotRestoreTasks.Preview.class,
         TokenRealmTimeoutTestCase.MockServersSetupTask.class,
         TokenRealmTimeoutTestCase.AllowedJkuSetupTask.class,
@@ -122,62 +96,63 @@ public class TokenRealmTimeoutTestCase {
 
     private static final String WORK_DIRECTORY_NAME = TokenRealmTimeoutTestCase.class.getSimpleName();
     private static final String STORE_PASSWORD = "changeit";
-    private static final Encoder B64_ENCODER = Base64.getUrlEncoder().withoutPadding();
 
+    /** Opaque-token introspection with a Preview read timeout shorter than the valid response delay. */
     @Deployment(name = DEPLOYMENT_INTROSPECTION)
     public static WebArchive introspectionDeployment() {
         return deployment(DEPLOYMENT_INTROSPECTION);
     }
 
+    /** Signed JWT authentication with a Preview JWKS read timeout shorter than the valid response delay. */
     @Deployment(name = DEPLOYMENT_JWT)
     public static WebArchive jwtDeployment() {
         return deployment(DEPLOYMENT_JWT);
     }
 
     private static WebArchive deployment(String name) {
-        final WebArchive war = ShrinkWrap.create(WebArchive.class, name + ".war");
-        war.add(new StringAsset(INDEX_PAGE_CONTENT), "index.html");
-        war.addAsWebInfResource(TokenRealmTimeoutTestCase.class.getPackage(), "token-realm-web.xml", "web.xml");
-        war.addAsWebInfResource(Utils.getJBossWebXmlAsset(name), "jboss-web.xml");
-        return war;
+        return TokenRealmTestSupport.indexDeployment(name, INDEX_PAGE_CONTENT);
     }
 
+    /** Times out a contacted introspection endpoint before its delayed valid active response can authenticate. */
     @Test
     @OperateOnDeployment(DEPLOYMENT_INTROSPECTION)
     public void testOAuth2IntrospectionReadTimeout(@ArquillianResource URL webAppUrl) throws Exception {
+        MockServers.introspectionResponse();
         Utils.makeCallWithTokenAuthn(webAppUrl, "an-opaque-access-token", SC_INTERNAL_SERVER_ERROR);
 
-        assertTrue("The introspection endpoint was never contacted.", MockServers.introspectionRequests.get() > 0);
+        assertTrue("The introspection endpoint was never contacted.", MockServers.introspectionRequestCount() > 0);
     }
 
+    /** Times out a contacted JWKS endpoint before its delayed valid key set can authenticate the signed token. */
     @Test
     @OperateOnDeployment(DEPLOYMENT_JWT)
     public void testJwtJkuReadTimeout(@ArquillianResource URL webAppUrl) throws Exception {
+        MockServers.jwksResponse();
         Utils.makeCallWithTokenAuthn(webAppUrl, MockServers.createSignedJwt(), SC_UNAUTHORIZED);
 
-        assertTrue("The JWKS endpoint was never contacted.", MockServers.jwksRequests.get() > 0);
+        assertTrue("The JWKS endpoint was never contacted.", MockServers.jwksRequestCount() > 0);
     }
 
     /**
      * Starts the slow mock servers and generates the key material needed for the TLS one.
      */
-    static class MockServersSetupTask implements ServerSetupTask {
-
+    static class MockServersSetupTask extends TokenEndpointSetupTask {
         @Override
-        public void setup(ManagementClient managementClient, String containerId) throws Exception {
-            // Use the address the server under test uses, which is an IPv4 or IPv6 address depending on how CI runs the tests.
-            MockServers.start(CoreUtils.stripSquareBrackets(managementClient.getMgmtAddress()));
-        }
-
-        @Override
-        public void tearDown(ManagementClient managementClient, String containerId) throws Exception {
-            MockServers.stop();
+        protected void startEndpoints(String host) throws Exception {
+            MockServers.start(this, host);
         }
     }
 
-    /**
-     * The JWT validator only fetches keys from a {@code jku} URL that is listed in this system property.
-     */
+    @After
+    public void verifyEndpoints() {
+        try {
+            MockServers.assertConfigured();
+        } finally {
+            MockServers.reset();
+        }
+    }
+
+    /** Allowlists only the timeout realm's generated JWKS URL. */
     static class AllowedJkuSetupTask extends AbstractSystemPropertiesServerSetupTask {
 
         @Override
@@ -188,6 +163,10 @@ public class TokenRealmTimeoutTestCase {
         }
     }
 
+    /**
+     * Sets JWT and introspection read-timeout to 500 ms against valid responses delayed 1500 ms; JWT also uses
+     * explicit TLS trust.
+     */
     static class ElytronSetupTask extends AbstractElytronSetupTask {
 
         @Override
@@ -223,7 +202,7 @@ public class TokenRealmTimeoutTestCase {
                     .withJwt(TokenRealm.jwtBuilder()
                             .withIssuer(ISSUER)
                             .withClientSslContext(WORK_DIRECTORY_NAME + "-ssl-context")
-                            // The mock server certificate is only issued for CN=localhost, the host name is not under test.
+                            // Hostname policy is covered separately; this realm isolates the configured read timeout.
                             .withHostNameVerificationPolicy("ANY")
                             .withReadTimeout(READ_TIMEOUT)
                             .build())
@@ -272,182 +251,77 @@ public class TokenRealmTimeoutTestCase {
         }
     }
 
-    /**
-     * Local mock servers that are slow to respond. Both bind to the address of the server under test on an ephemeral port.
-     * <ul>
-     * <li>an HTTP OAuth2 token introspection endpoint that reports every token as active</li>
-     * <li>an HTTPS endpoint serving the JWKS that holds the key used to sign the test JWT</li>
-     * </ul>
-     */
+    /** Delayed valid responses distinguish the configured read timeout from ordinary token rejection. */
     static final class MockServers {
-
-        static final AtomicInteger introspectionRequests = new AtomicInteger();
-        static final AtomicInteger jwksRequests = new AtomicInteger();
-
-        private static String host;
-        private static File workDirectory;
-        private static ExecutorService executor;
-        private static HttpServer introspectionServer;
-        private static HttpsServer jwksServer;
+        private static final TokenEndpoint INTROSPECTION = new TokenEndpoint();
+        private static final TokenEndpoint JWKS = new TokenEndpoint();
+        private static Path trustStore;
         private static KeyPair jwtKeys;
 
         private MockServers() {
         }
 
-        /**
-         * @param host the address to bind to and to use in URLs, an IPv6 address must not be enclosed in square brackets
-         */
-        static synchronized void start(String host) throws Exception {
-            MockServers.host = host;
-            introspectionRequests.set(0);
-            jwksRequests.set(0);
-
-            workDirectory = new File("target", WORK_DIRECTORY_NAME);
-            workDirectory.mkdirs();
-
+        static void start(TokenEndpointSetupTask owner, String host) throws Exception {
+            owner.own(() -> {
+                jwtKeys = null;
+                trustStore = null;
+            });
+            trustStore = owner.directory(WORK_DIRECTORY_NAME + "-").resolve("trust.p12");
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048);
             jwtKeys = generator.generateKeyPair();
-
-            // Daemon threads so that a handler still sleeping can never keep the JVM alive.
-            executor = Executors.newCachedThreadPool(runnable -> {
-                Thread thread = new Thread(runnable, WORK_DIRECTORY_NAME + "-mock-server");
-                thread.setDaemon(true);
-                return thread;
-            });
-            InetSocketAddress address = new InetSocketAddress(InetAddress.getByName(host), 0);
-
-            String introspectionResponse = "{\"active\":true,\"sub\":\"" + PRINCIPAL + "\",\"groups\":[\"userA\"]}";
-            introspectionServer = HttpServer.create(address, 0);
-            introspectionServer.createContext("/introspect", slowJsonHandler(introspectionRequests, introspectionResponse));
-            introspectionServer.setExecutor(executor);
-            introspectionServer.start();
-
-            SelfSignedX509CertificateAndSigningKey tlsIdentity = SelfSignedX509CertificateAndSigningKey.builder()
-                    .setDn(new X500Principal("CN=localhost"))
-                    .setKeyAlgorithmName("RSA")
-                    .setKeySize(2048)
-                    .setSignatureAlgorithmName("SHA256withRSA")
-                    .build();
-            X509Certificate certificate = tlsIdentity.getSelfSignedCertificate();
-
-            // What the WildFly server trusts.
-            KeyStore trustStore = KeyStore.getInstance("PKCS12");
-            trustStore.load(null, null);
-            trustStore.setCertificateEntry("jwks-server", certificate);
-            try (var out = Files.newOutputStream(trustStoreFile().toPath())) {
-                trustStore.store(out, STORE_PASSWORD.toCharArray());
-            }
-
-            // What the mock server presents.
-            KeyStore identity = KeyStore.getInstance("PKCS12");
-            identity.load(null, null);
-            identity.setKeyEntry("jwks-server", tlsIdentity.getSigningKey(), STORE_PASSWORD.toCharArray(),
-                    new X509Certificate[] { certificate });
-            KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            keyManagerFactory.init(identity, STORE_PASSWORD.toCharArray());
-            SSLContext sslContext = SSLContext.getInstance("TLS");
-            sslContext.init(keyManagerFactory.getKeyManagers(), null, null);
-
-            jwksServer = HttpsServer.create(address, 0);
-            jwksServer.setHttpsConfigurator(new HttpsConfigurator(sslContext));
-            jwksServer.createContext("/jwks", slowJsonHandler(jwksRequests, jwks()));
-            jwksServer.setExecutor(executor);
-            jwksServer.start();
+            SelfSignedX509CertificateAndSigningKey identity = TlsTestSupport.identity(new GeneralName.IPAddress(host));
+            TlsTestSupport.trustStore(trustStore, STORE_PASSWORD, identity);
+            owner.start(INTROSPECTION, host, null);
+            owner.start(JWKS, host, TlsTestSupport.serverContext(identity, STORE_PASSWORD));
         }
 
-        static synchronized void stop() throws IOException {
-            if (introspectionServer != null) {
-                introspectionServer.stop(0);
-                introspectionServer = null;
-            }
-            if (jwksServer != null) {
-                jwksServer.stop(0);
-                jwksServer = null;
-            }
-            if (executor != null) {
-                executor.shutdownNow();
-                executor = null;
-            }
-            if (workDirectory != null) {
-                File[] files = workDirectory.listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        Files.deleteIfExists(file.toPath());
-                    }
-                }
-                Files.deleteIfExists(workDirectory.toPath());
-                workDirectory = null;
-            }
+        static void introspectionResponse() {
+            INTROSPECTION.respond("/introspect", 200,
+                    "{\"active\":true,\"sub\":\"" + PRINCIPAL + "\",\"groups\":[\"userA\"]}",
+                    Duration.ofMillis(RESPONSE_DELAY));
+        }
+
+        static void jwksResponse() {
+            JWKS.respond("/jwks", 200, "{\"keys\":[" + JwtTestSupport.jwk(KEY_ID, jwtKeys) + "]}",
+                    Duration.ofMillis(RESPONSE_DELAY));
+        }
+
+        static int introspectionRequestCount() {
+            return INTROSPECTION.requestCount();
+        }
+
+        static int jwksRequestCount() {
+            return JWKS.requestCount();
         }
 
         static File trustStoreFile() {
-            return new File(workDirectory, "trust.p12");
+            return trustStore.toFile();
         }
 
         static String introspectionUrl() {
-            return "http://" + NetworkUtils.formatPossibleIpv6Address(host) + ":" + introspectionServer.getAddress().getPort()
-                    + "/introspect";
+            return INTROSPECTION.url("/introspect");
         }
 
         static String jwksUrl() {
-            return "https://" + NetworkUtils.formatPossibleIpv6Address(host) + ":" + jwksServer.getAddress().getPort() + "/jwks";
+            return JWKS.url("/jwks");
         }
 
-        /**
-         * Creates a JWT signed by the key published by the JWKS endpoint, the header refers to that endpoint using
-         * {@code jku}.
-         */
+        static void assertConfigured() {
+            INTROSPECTION.assertConfigured();
+            JWKS.assertConfigured();
+        }
+
+        static void reset() {
+            INTROSPECTION.reset();
+            JWKS.reset();
+        }
+
         static String createSignedJwt() throws Exception {
-            String header = "{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"" + KEY_ID + "\",\"jku\":\"" + jwksUrl() + "\"}";
-            String claims = "{\"iss\":\"" + ISSUER + "\",\"sub\":\"" + PRINCIPAL + "\",\"exp\":2051222399,\"groups\":[\"userA\"]}";
-            String signingInput = B64_ENCODER.encodeToString(header.getBytes(StandardCharsets.UTF_8)) + "."
-                    + B64_ENCODER.encodeToString(claims.getBytes(StandardCharsets.UTF_8));
-
-            Signature signature = Signature.getInstance("SHA256withRSA");
-            signature.initSign(jwtKeys.getPrivate());
-            signature.update(signingInput.getBytes(StandardCharsets.US_ASCII));
-            return signingInput + "." + B64_ENCODER.encodeToString(signature.sign());
-        }
-
-        private static String jwks() {
-            RSAPublicKey publicKey = (RSAPublicKey) jwtKeys.getPublic();
-            return "{\"keys\":[{\"kty\":\"RSA\",\"kid\":\"" + KEY_ID + "\",\"n\":\""
-                    + B64_ENCODER.encodeToString(unsigned(publicKey.getModulus())) + "\",\"e\":\""
-                    + B64_ENCODER.encodeToString(unsigned(publicKey.getPublicExponent())) + "\"}]}";
-        }
-
-        private static byte[] unsigned(BigInteger value) {
-            byte[] bytes = value.toByteArray();
-            if (bytes.length > 1 && bytes[0] == 0) {
-                byte[] stripped = new byte[bytes.length - 1];
-                System.arraycopy(bytes, 1, stripped, 0, stripped.length);
-                return stripped;
-            }
-            return bytes;
-        }
-
-        /**
-         * A handler that counts the request, waits for {@link #RESPONSE_DELAY} and then responds with the given JSON.
-         */
-        private static HttpHandler slowJsonHandler(AtomicInteger requestCounter, String json) {
-            return exchange -> {
-                requestCounter.incrementAndGet();
-                try {
-                    exchange.getRequestBody().readAllBytes();
-                    Thread.sleep(RESPONSE_DELAY);
-                    byte[] body = json.getBytes(StandardCharsets.UTF_8);
-                    exchange.getResponseHeaders().add("Content-Type", "application/json");
-                    exchange.sendResponseHeaders(200, body.length);
-                    exchange.getResponseBody().write(body);
-                } catch (IOException e) {
-                    // Expected, by now the client has given up and closed the connection.
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } finally {
-                    exchange.close();
-                }
-            };
+            String header = JwtTestSupport.header(KEY_ID, jwksUrl(), "RS256");
+            String claims = "{\"iss\":\"" + ISSUER + "\",\"sub\":\"" + PRINCIPAL
+                    + "\",\"exp\":2051222399,\"groups\":[\"userA\"]}";
+            return JwtTestSupport.signed(header, claims, jwtKeys.getPrivate(), "RS256");
         }
     }
 }

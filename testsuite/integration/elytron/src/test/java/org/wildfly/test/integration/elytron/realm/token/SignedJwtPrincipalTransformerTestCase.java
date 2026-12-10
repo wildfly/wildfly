@@ -4,9 +4,6 @@
  */
 package org.wildfly.test.integration.elytron.realm.token;
 
-import static jakarta.servlet.http.HttpServletResponse.SC_OK;
-import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
-import static org.junit.Assert.assertEquals;
 
 import java.net.URL;
 import java.security.KeyPair;
@@ -31,10 +28,13 @@ import org.wildfly.test.stabilitylevel.StabilityServerSetupSnapshotRestoreTasks;
 
 /**
  * Application-visible JWT principal transformation, requiring Community stability.
+ *
+ * @author <a href="mailto:darran.lofthouse@jboss.com">Darran Lofthouse</a>
  */
 @RunWith(Arquillian.class)
 @RunAsClient
 @ServerSetup({
+        // Community is required for the token-realm principal-transformer attribute.
         StabilityServerSetupSnapshotRestoreTasks.Community.class,
         SignedJwtPrincipalTransformerTestCase.ServerSetupTask.class
 })
@@ -43,18 +43,24 @@ public class SignedJwtPrincipalTransformerTestCase {
     private static final String NAME = "signed-jwt-principal-transformer";
     private static KeyPair signingKeys;
 
+    /** Signed JWT authentication with the suffix-removing principal transformer. */
     @Deployment
     public static WebArchive deployment() {
-        return SignedJwtTokenRealmTestCase.deployment(NAME);
+        return TokenRealmTestSupport.deployment(NAME);
     }
 
+    /** Transforms the verified signed JWT principal into the principal visible to the application. */
     @Test
     public void testPrincipalTransformation(@ArquillianResource URL deploymentUrl) throws Exception {
-        String token = SignedJwtTokenRealmTestCase.createSignedJwt(signingKeys.getPrivate());
-        assertEquals("signed-user", makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl),
-                token, SC_OK));
+        String token = JwtTestSupport.signed(JwtTestSupport.header(null, null, "RS256"),
+                "{\"username\":\"signed-user@wildfly.org\",\"iss\":\"" + JwtTestSupport.ISSUER
+                        + "\",\"aud\":\"" + JwtTestSupport.AUDIENCE + "\",\"exp\":"
+                        + (java.time.Instant.now().getEpochSecond() + 3600) + ",\"groups\":[\"userA\"]}",
+                signingKeys.getPrivate(), "RS256");
+        TokenRealmTestSupport.assertPrincipal(deploymentUrl, token, "signed-user");
     }
 
+    /** Configures a PEM-verifying JWT realm whose principal-transformer removes the @wildfly.org suffix. */
     static class ServerSetupTask extends AbstractElytronSetupTask {
 
         @Override
@@ -78,11 +84,11 @@ public class SignedJwtPrincipalTransformerTestCase {
             elements.add(TokenRealm.builder(NAME)
                     .withPrincipalTransformer(NAME)
                     .withJwt(TokenRealm.jwtBuilder()
-                            .withPublicKey(SignedJwtTokenRealmTestCase.publicKeyPem(signingKeys.getPublic()))
-                            .withIssuer(SignedJwtTokenRealmTestCase.ISSUER)
-                            .withAudience(SignedJwtTokenRealmTestCase.AUDIENCE).build())
+                            .withPublicKey(JwtTestSupport.publicKeyPem(signingKeys.getPublic()))
+                            .withIssuer(JwtTestSupport.ISSUER)
+                            .withAudience(JwtTestSupport.AUDIENCE).build())
                     .build());
-            SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, NAME);
+            TokenRealmTestSupport.addHttpAuthentication(elements, NAME);
             return elements.toArray(new ConfigurableElement[0]);
         }
 

@@ -4,29 +4,21 @@
  */
 package org.wildfly.test.integration.elytron.realm.token;
 
-import static jakarta.servlet.http.HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
-import static jakarta.servlet.http.HttpServletResponse.SC_OK;
+import static org.apache.http.HttpStatus.SC_INTERNAL_SERVER_ERROR;
+import static org.apache.http.HttpStatus.SC_OK;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.CLIENT_ID;
-import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.CLIENT_SECRET;
-import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.PRINCIPAL;
-import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.TOKEN;
-import static org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.assertRequest;
+import static org.wildfly.test.integration.elytron.realm.token.IntrospectionTestSupport.CLIENT_ID;
+import static org.wildfly.test.integration.elytron.realm.token.IntrospectionTestSupport.CLIENT_SECRET;
+import static org.wildfly.test.integration.elytron.realm.token.IntrospectionTestSupport.PRINCIPAL;
+import static org.wildfly.test.integration.elytron.realm.token.IntrospectionTestSupport.TOKEN;
+import static org.wildfly.test.integration.elytron.realm.token.IntrospectionTestSupport.assertRequest;
 
 import java.net.URL;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyStore;
-import java.security.cert.X509Certificate;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
-
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
-import javax.security.auth.x500.X500Principal;
 
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
@@ -34,10 +26,7 @@ import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
-import org.jboss.as.arquillian.api.ServerSetupTask;
-import org.jboss.as.arquillian.container.ManagementClient;
 import org.jboss.as.arquillian.setup.SnapshotServerSetupTask;
-import org.jboss.as.test.integration.security.common.CoreUtils;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.junit.After;
 import org.junit.Before;
@@ -45,8 +34,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.wildfly.security.x500.GeneralName;
 import org.wildfly.security.x500.cert.SelfSignedX509CertificateAndSigningKey;
-import org.wildfly.security.x500.cert.SubjectAlternativeNamesExtension;
-import org.wildfly.test.integration.elytron.realm.token.OAuth2IntrospectionTokenRealmTestCase.Endpoint;
 import org.wildfly.test.security.common.AbstractElytronSetupTask;
 import org.wildfly.test.security.common.elytron.ConfigurableElement;
 import org.wildfly.test.security.common.elytron.CredentialReference;
@@ -57,6 +44,8 @@ import org.wildfly.test.security.common.elytron.TokenRealm;
 
 /**
  * Trust and hostname policy for HTTPS introspection by the installed validator.
+ *
+ * @author <a href="mailto:darran.lofthouse@jboss.com">Darran Lofthouse</a>
  */
 @RunWith(Arquillian.class)
 @RunAsClient
@@ -73,161 +62,140 @@ public class OAuth2IntrospectionTlsTestCase {
     private static final String ANY_HOSTNAME_REALM = NAME + "-any-hostname";
     private static final String ANY_UNTRUSTED_REALM = NAME + "-any-untrusted";
     private static final String PASSWORD = "test-password";
-    private static final Endpoint TRUSTED = new Endpoint();
-    private static final Endpoint UNTRUSTED = new Endpoint();
-    private static final Endpoint MISMATCH = new Endpoint();
+    private static final TokenEndpoint TRUSTED = new TokenEndpoint();
+    private static final TokenEndpoint UNTRUSTED = new TokenEndpoint();
+    private static final TokenEndpoint MISMATCH = new TokenEndpoint();
     private static Path directory;
 
     @ArquillianResource
     @OperateOnDeployment(NAME)
     private URL trustedDeploymentUrl;
 
+    /** Trusted matching-host introspection under DEFAULT; also the successful control for negative cases. */
     @Deployment(name = NAME)
     public static WebArchive deployment() {
-        return SignedJwtTokenRealmTestCase.deployment(NAME);
+        return TokenRealmTestSupport.deployment(NAME);
     }
 
+    /** Untrusted HTTPS introspection under DEFAULT to isolate certificate-trust rejection. */
     @Deployment(name = UNTRUSTED_REALM)
     public static WebArchive untrustedDeployment() {
-        return SignedJwtTokenRealmTestCase.deployment(UNTRUSTED_REALM);
+        return TokenRealmTestSupport.deployment(UNTRUSTED_REALM);
     }
 
+    /** Trusted mismatched-host introspection under DEFAULT to isolate hostname rejection. */
     @Deployment(name = HOSTNAME_REALM)
     public static WebArchive hostnameDeployment() {
-        return SignedJwtTokenRealmTestCase.deployment(HOSTNAME_REALM);
+        return TokenRealmTestSupport.deployment(HOSTNAME_REALM);
     }
 
+    /** The trusted mismatched-host endpoint under ANY to verify hostname-policy relaxation. */
     @Deployment(name = ANY_HOSTNAME_REALM)
     public static WebArchive anyHostnameDeployment() {
-        return SignedJwtTokenRealmTestCase.deployment(ANY_HOSTNAME_REALM);
+        return TokenRealmTestSupport.deployment(ANY_HOSTNAME_REALM);
     }
 
+    /** The untrusted endpoint under ANY to verify that certificate trust remains enforced. */
     @Deployment(name = ANY_UNTRUSTED_REALM)
     public static WebArchive anyUntrustedDeployment() {
-        return SignedJwtTokenRealmTestCase.deployment(ANY_UNTRUSTED_REALM);
+        return TokenRealmTestSupport.deployment(ANY_UNTRUSTED_REALM);
     }
 
     @Before
-    @After
     public void resetEndpoints() {
         TRUSTED.reset();
         UNTRUSTED.reset();
         MISMATCH.reset();
     }
 
+    @After
+    public void verifyEndpoints() {
+        try {
+            TRUSTED.assertConfigured();
+            UNTRUSTED.assertConfigured();
+            MISMATCH.assertConfigured();
+        } finally {
+            resetEndpoints();
+        }
+    }
+
+    /** Authenticates through the configured client SSL context against a trusted matching-host HTTPS endpoint. */
     @Test
     @OperateOnDeployment(NAME)
     public void testTrustedTls(@ArquillianResource URL deploymentUrl) throws Exception {
+        TRUSTED.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
         assertPrincipal(deploymentUrl, TRUSTED);
     }
 
+    /** Rejects an untrusted server certificate before sending HTTP, after a trusted TLS control. */
     @Test
     @OperateOnDeployment(UNTRUSTED_REALM)
     public void testUntrustedCertificate(@ArquillianResource URL deploymentUrl) throws Exception {
+        TRUSTED.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
+        UNTRUSTED.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
         assertPrincipal(trustedDeploymentUrl, TRUSTED);
         assertTlsRejected(deploymentUrl, UNTRUSTED);
     }
 
+    /** Rejects a trusted certificate with the wrong hostname under DEFAULT without sending HTTP. */
     @Test
     @OperateOnDeployment(HOSTNAME_REALM)
     public void testHostnameMismatch(@ArquillianResource URL deploymentUrl) throws Exception {
+        TRUSTED.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
+        MISMATCH.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
         assertPrincipal(trustedDeploymentUrl, TRUSTED);
         assertTlsRejected(deploymentUrl, MISMATCH);
     }
 
+    /** Accepts a trusted mismatched-host certificate when hostname verification is explicitly ANY. */
     @Test
     @OperateOnDeployment(ANY_HOSTNAME_REALM)
     public void testAnyHostnamePolicy(@ArquillianResource URL deploymentUrl) throws Exception {
+        TRUSTED.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
+        MISMATCH.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
         assertPrincipal(trustedDeploymentUrl, TRUSTED);
         assertPrincipal(deploymentUrl, MISMATCH);
     }
 
+    /** Retains certificate-trust rejection when hostname verification is ANY. */
     @Test
     @OperateOnDeployment(ANY_UNTRUSTED_REALM)
     public void testAnyHostnamePolicyRetainsTrust(@ArquillianResource URL deploymentUrl) throws Exception {
+        TRUSTED.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
+        UNTRUSTED.respond("/introspect", SC_OK, IntrospectionTestSupport.ACTIVE_RESPONSE);
         assertPrincipal(trustedDeploymentUrl, TRUSTED);
         assertTlsRejected(deploymentUrl, UNTRUSTED);
     }
 
-    private static void assertPrincipal(URL deploymentUrl, Endpoint endpoint) throws Exception {
-        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_OK));
+    private static void assertPrincipal(URL deploymentUrl, TokenEndpoint endpoint) throws Exception {
+        TokenRealmTestSupport.assertPrincipal(deploymentUrl, TOKEN, PRINCIPAL);
         assertRequest(endpoint, TOKEN, 1);
-        assertTrue("HTTPS must reach the selected listener", endpoint.tlsAttempts.get() > 0);
+        assertTrue("HTTPS must reach the selected listener", endpoint.tlsAttemptCount() > 0);
     }
 
-    private static void assertTlsRejected(URL deploymentUrl, Endpoint endpoint) throws Exception {
+    private static void assertTlsRejected(URL deploymentUrl, TokenEndpoint endpoint) throws Exception {
         // Introspection transport failure is realm-unavailable, exposed as HTTP 500 by this mechanism.
-        makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_INTERNAL_SERVER_ERROR);
-        assertTrue("Rejection must follow a TLS connection attempt", endpoint.tlsAttempts.get() > 0);
+        makeCallWithTokenAuthn(TokenRealmTestSupport.principalUrl(deploymentUrl), TOKEN, SC_INTERNAL_SERVER_ERROR);
+        assertTrue("Rejection must follow a TLS connection attempt", endpoint.tlsAttemptCount() > 0);
         assertEquals("Rejected TLS must not send an introspection request", 0, endpoint.requestCount());
     }
 
-    static class EndpointSetupTask implements ServerSetupTask {
+    /** Generates trusted, untrusted and mismatched-host identities; trusts the matching and mismatched identities only. */
+    static class EndpointSetupTask extends TokenEndpointSetupTask {
         @Override
-        public void setup(ManagementClient managementClient, String containerId) throws Exception {
-            try {
-                String host = CoreUtils.stripSquareBrackets(managementClient.getMgmtAddress());
-                directory = Files.createTempDirectory(Path.of("target"), NAME + "-").toAbsolutePath();
-                SelfSignedX509CertificateAndSigningKey trusted = identity(new GeneralName.IPAddress(host));
-                SelfSignedX509CertificateAndSigningKey untrusted = identity(new GeneralName.IPAddress(host));
-                SelfSignedX509CertificateAndSigningKey mismatch = identity(new GeneralName.DNSName("unrelated.wildfly.test"));
-                KeyStore trust = KeyStore.getInstance("PKCS12");
-                trust.load(null, null);
-                trust.setCertificateEntry("trusted", trusted.getSelfSignedCertificate());
-                trust.setCertificateEntry("mismatched-host", mismatch.getSelfSignedCertificate());
-                try (var out = Files.newOutputStream(directory.resolve("trust.p12"))) {
-                    trust.store(out, PASSWORD.toCharArray());
-                }
-                TRUSTED.start(host, serverContext(trusted));
-                UNTRUSTED.start(host, serverContext(untrusted));
-                MISMATCH.start(host, serverContext(mismatch));
-            } catch (Exception | Error e) {
-                cleanup();
-                throw e;
-            }
-        }
-
-        @Override
-        public void tearDown(ManagementClient managementClient, String containerId) throws Exception {
-            cleanup();
-        }
-
-        private static SelfSignedX509CertificateAndSigningKey identity(GeneralName alternativeName) {
-            ZonedDateTime now = ZonedDateTime.now();
-            return SelfSignedX509CertificateAndSigningKey.builder()
-                    .setDn(new X500Principal("CN=Introspection test endpoint"))
-                    .setKeyAlgorithmName("RSA").setKeySize(2048).setSignatureAlgorithmName("SHA256withRSA")
-                    .setNotValidBefore(now.minusDays(1)).setNotValidAfter(now.plusDays(30))
-                    .addExtension(new SubjectAlternativeNamesExtension(false, List.of(alternativeName))).build();
-        }
-
-        private static SSLContext serverContext(SelfSignedX509CertificateAndSigningKey identity) throws Exception {
-            KeyStore keys = KeyStore.getInstance("PKCS12");
-            keys.load(null, null);
-            keys.setKeyEntry("server", identity.getSigningKey(), PASSWORD.toCharArray(),
-                    new X509Certificate[] { identity.getSelfSignedCertificate() });
-            KeyManagerFactory managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            managers.init(keys, PASSWORD.toCharArray());
-            SSLContext context = SSLContext.getInstance("TLS");
-            context.init(managers.getKeyManagers(), null, null);
-            return context;
-        }
-
-        private static void cleanup() throws Exception {
-            try {
-                TRUSTED.stop();
-                UNTRUSTED.stop();
-                MISMATCH.stop();
-            } finally {
-                if (directory != null) {
-                    Files.deleteIfExists(directory.resolve("trust.p12"));
-                    Files.deleteIfExists(directory);
-                    directory = null;
-                }
-            }
+        protected void startEndpoints(String host) throws Exception {
+            directory = directory(NAME + "-");
+            SelfSignedX509CertificateAndSigningKey trusted = TlsTestSupport.identity(new GeneralName.IPAddress(host));
+            SelfSignedX509CertificateAndSigningKey untrusted = TlsTestSupport.identity(new GeneralName.IPAddress(host));
+            SelfSignedX509CertificateAndSigningKey mismatch = TlsTestSupport.identity(new GeneralName.DNSName("unrelated.wildfly.test"));
+            TlsTestSupport.trustStore(directory.resolve("trust.p12"), PASSWORD, trusted, mismatch);
+            start(TRUSTED, host, TlsTestSupport.serverContext(trusted, PASSWORD));
+            start(UNTRUSTED, host, TlsTestSupport.serverContext(untrusted, PASSWORD));
+            start(MISMATCH, host, TlsTestSupport.serverContext(mismatch, PASSWORD));
         }
     }
 
+    /** Contrasts DEFAULT and ANY hostname policies using the same trust manager and separate trust/hostname identities. */
     static class ElytronSetupTask extends AbstractElytronSetupTask {
         @Override
         protected ConfigurableElement[] getConfigurableElements() {
@@ -247,13 +215,13 @@ public class OAuth2IntrospectionTlsTestCase {
             return elements.toArray(new ConfigurableElement[0]);
         }
 
-        private static void addRealm(List<ConfigurableElement> elements, String name, Endpoint endpoint, String policy) {
+        private static void addRealm(List<ConfigurableElement> elements, String name, TokenEndpoint endpoint, String policy) {
             elements.add(TokenRealm.builder(name)
                     .withOauth2Introspection(TokenRealm.oauth2IntrospectionBuilder()
                             .withClientId(CLIENT_ID).withClientSecret(CLIENT_SECRET)
-                            .withIntrospectionUrl(endpoint.url()).withClientSslContext(NAME)
+                            .withIntrospectionUrl(endpoint.url("/introspect")).withClientSslContext(NAME)
                             .withHostNameVerificationPolicy(policy).build()).build());
-            SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, name);
+            TokenRealmTestSupport.addHttpAuthentication(elements, name);
         }
     }
 }

@@ -4,13 +4,19 @@
  */
 package org.wildfly.test.integration.elytron.realm.token;
 
-import static jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN;
-import static jakarta.servlet.http.HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
-import static jakarta.servlet.http.HttpServletResponse.SC_OK;
-import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
+import static org.apache.http.HttpStatus.SC_FORBIDDEN;
+import static org.apache.http.HttpStatus.SC_INTERNAL_SERVER_ERROR;
+import static org.apache.http.HttpStatus.SC_OK;
+import static org.apache.http.HttpStatus.SC_UNAUTHORIZED;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
-import static org.jboss.as.test.shared.PermissionUtils.createPermissionsXmlAsset;
 import static org.junit.Assert.assertEquals;
+import static org.wildfly.test.integration.elytron.realm.token.JwtTestSupport.AUDIENCE;
+import static org.wildfly.test.integration.elytron.realm.token.JwtTestSupport.ISSUER;
+import static org.wildfly.test.integration.elytron.realm.token.JwtTestSupport.encodedHeader;
+import static org.wildfly.test.integration.elytron.realm.token.JwtTestSupport.publicKeyPem;
+import static org.wildfly.test.integration.elytron.realm.token.JwtTestSupport.signJwt;
+import static org.wildfly.test.integration.elytron.realm.token.TokenRealmTestSupport.addHttpAuthentication;
+import static org.wildfly.test.integration.elytron.realm.token.TokenRealmTestSupport.principalUrl;
 
 import java.io.StringReader;
 import java.net.URL;
@@ -21,10 +27,6 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.security.Signature;
-import java.security.spec.MGF1ParameterSpec;
-import java.security.spec.PSSParameterSpec;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -43,26 +45,20 @@ import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.arquillian.setup.SnapshotServerSetupTask;
 import org.jboss.as.controller.client.ModelControllerClient;
-import org.jboss.as.test.integration.security.common.Utils;
-import org.jboss.as.test.integration.security.common.servlets.PrincipalPrintingServlet;
-import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.wildfly.security.x500.cert.SelfSignedX509CertificateAndSigningKey;
-import org.wildfly.security.permission.ElytronPermission;
 import org.wildfly.test.security.common.AbstractElytronSetupTask;
 import org.wildfly.test.security.common.elytron.ConfigurableElement;
 import org.wildfly.test.security.common.elytron.CredentialReference;
-import org.wildfly.test.security.common.elytron.MechanismConfiguration;
-import org.wildfly.test.security.common.elytron.SimpleHttpAuthenticationFactory;
 import org.wildfly.test.security.common.elytron.SimpleKeyStore;
-import org.wildfly.test.security.common.elytron.SimpleSecurityDomain;
 import org.wildfly.test.security.common.elytron.TokenRealm;
-import org.wildfly.test.undertow.common.UndertowApplicationSecurityDomain;
 
 /**
  * Signed JWT authentication through a management-configured token realm.
+ *
+ * @author <a href="mailto:darran.lofthouse@jboss.com">Darran Lofthouse</a>
  */
 @RunWith(Arquillian.class)
 @RunAsClient
@@ -84,9 +80,7 @@ public class SignedJwtTokenRealmTestCase {
     private static final String CERTIFICATE_ALIAS = "jwt-signer";
     private static final String STORE_PASSWORD = "test-password";
     private static final String PRINCIPAL = "signed-user@wildfly.org";
-    static final String ISSUER = "issuer.wildfly.org";
     private static final String SECOND_ISSUER = "second-issuer.wildfly.org";
-    static final String AUDIENCE = "signed-jwt-application";
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
 
     private static KeyPair signingKeys;
@@ -95,47 +89,37 @@ public class SignedJwtTokenRealmTestCase {
     private static PrivateKey certificateSigningKey;
     private static PrivateKey otherCertificateSigningKey;
 
+    /** PEM verification with the default username principal claim. */
     @Deployment(name = NAME)
     public static WebArchive deployment() {
-        return deployment(NAME);
+        return TokenRealmTestSupport.deployment(NAME);
     }
 
+    /** Verification through the selected certificate alias in the generated key store. */
     @Deployment(name = CERTIFICATE_REALM)
     public static WebArchive certificateDeployment() {
-        return deployment(CERTIFICATE_REALM);
+        return TokenRealmTestSupport.deployment(CERTIFICATE_REALM);
     }
 
+    /** Local kid-to-key selection without a default or remote key source. */
     @Deployment(name = KEY_MAP_REALM)
     public static WebArchive keyMapDeployment() {
-        return deployment(KEY_MAP_REALM);
+        return TokenRealmTestSupport.deployment(KEY_MAP_REALM);
     }
 
+    /** PEM verification using sub as the selected principal claim. */
     @Deployment(name = CUSTOM_PRINCIPAL_REALM)
     public static WebArchive customPrincipalDeployment() {
-        return deployment(CUSTOM_PRINCIPAL_REALM);
+        return TokenRealmTestSupport.deployment(CUSTOM_PRINCIPAL_REALM);
     }
 
+    /** Servlet identity attributes and role constraints using the PEM realm. */
     @Deployment(name = AUTHORIZATION_DEPLOYMENT)
     public static WebArchive authorizationDeployment() {
-        return authorizationDeployment(AUTHORIZATION_DEPLOYMENT, NAME);
+        return TokenRealmTestSupport.authorizationDeployment(AUTHORIZATION_DEPLOYMENT, NAME);
     }
 
-    static WebArchive authorizationDeployment(String deploymentName, String domainName) {
-        return ShrinkWrap.create(WebArchive.class, deploymentName + ".war")
-                .addClass(TokenRealmAuthorizationServlet.class)
-                .addAsWebInfResource(SignedJwtTokenRealmTestCase.class.getPackage(),
-                        "token-realm-authorization-web.xml", "web.xml")
-                .addAsWebInfResource(Utils.getJBossWebXmlAsset(domainName), "jboss-web.xml")
-                .addAsManifestResource(createPermissionsXmlAsset(new ElytronPermission("getSecurityDomain")), "permissions.xml");
-    }
-
-    static WebArchive deployment(String name) {
-        return ShrinkWrap.create(WebArchive.class, name + ".war")
-                .addClass(PrincipalPrintingServlet.class)
-                .addAsWebInfResource(SignedJwtTokenRealmTestCase.class.getPackage(), "token-realm-web.xml", "web.xml")
-                .addAsWebInfResource(Utils.getJBossWebXmlAsset(name), "jboss-web.xml");
-    }
-
+    /** Accepts a correctly signed RS256 token using the realm's configured PEM public key. */
     @Test
     @OperateOnDeployment(NAME)
     public void testPemSignature(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -143,6 +127,7 @@ public class SignedJwtTokenRealmTestCase {
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, createSignedJwt(), SC_OK));
     }
 
+    /** Exposes scalar and array token attributes, including all groups, to the authenticated application. */
     @Test
     @OperateOnDeployment(AUTHORIZATION_DEPLOYMENT)
     public void testIdentityAttributes(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -153,6 +138,7 @@ public class SignedJwtTokenRealmTestCase {
         assertEquals("userA,auditor", identity.getProperty("groups"));
     }
 
+    /** Maps token groups to servlet roles and revokes only the removed group's access while preserving the principal. */
     @Test
     @OperateOnDeployment(AUTHORIZATION_DEPLOYMENT)
     public void testRolesAndAccess(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -183,6 +169,7 @@ public class SignedJwtTokenRealmTestCase {
         return identity;
     }
 
+    /** Uses the configured sub claim as the principal even when username differs or is absent. */
     @Test
     @OperateOnDeployment(CUSTOM_PRINCIPAL_REALM)
     public void testCustomPrincipal(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -193,6 +180,7 @@ public class SignedJwtTokenRealmTestCase {
                 withPrincipalClaims(createSignedJwt(), null, CUSTOM_PRINCIPAL), SC_OK));
     }
 
+    /** Rejects a token missing the default username principal claim after a successful control. */
     @Test
     @OperateOnDeployment(NAME)
     public void testMissingPrincipal(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -205,6 +193,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, withPrincipalClaims(token, null, CUSTOM_PRINCIPAL), SC_INTERNAL_SERVER_ERROR);
     }
 
+    /** Rejects a token missing the selected sub principal claim even when username is present. */
     @Test
     @OperateOnDeployment(CUSTOM_PRINCIPAL_REALM)
     public void testMissingCustomPrincipal(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -217,6 +206,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, withPrincipalClaims(token, PRINCIPAL, null), SC_INTERNAL_SERVER_ERROR);
     }
 
+    /** Accepts an RS384 signature using the configured RSA verification key. */
     @Test
     @OperateOnDeployment(NAME)
     public void testRs384Signature(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -224,6 +214,7 @@ public class SignedJwtTokenRealmTestCase {
                 createSignedJwt(signingKeys.getPrivate(), null, "RS384"), SC_OK));
     }
 
+    /** Accepts an RS512 signature using the configured RSA verification key. */
     @Test
     @OperateOnDeployment(NAME)
     public void testRs512Signature(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -231,6 +222,7 @@ public class SignedJwtTokenRealmTestCase {
                 createSignedJwt(signingKeys.getPrivate(), null, "RS512"), SC_OK));
     }
 
+    /** Rejects PS256 while the same key and claims authenticate under supported RS256. */
     @Test
     @OperateOnDeployment(NAME)
     public void testUnsupportedSignatureAlgorithm(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -243,6 +235,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, signingKeys.getPrivate(), "PS256"), SC_UNAUTHORIZED);
     }
 
+    /** Accepts each issuer listed in the management-configured realm. */
     @Test
     @OperateOnDeployment(NAME)
     public void testConfiguredIssuers(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -252,6 +245,7 @@ public class SignedJwtTokenRealmTestCase {
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, withIssuer(token, SECOND_ISSUER), SC_OK));
     }
 
+    /** Rejects an unlisted issuer while retaining the accepted token's other claims and signing key. */
     @Test
     @OperateOnDeployment(NAME)
     public void testWrongIssuer(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -262,6 +256,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, withIssuer(token, "unlisted-issuer.wildfly.org"), SC_UNAUTHORIZED);
     }
 
+    /** Rejects omission of the required issuer after authenticating an otherwise identical token. */
     @Test
     @OperateOnDeployment(NAME)
     public void testMissingIssuer(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -272,12 +267,14 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, withIssuer(token, null), SC_UNAUTHORIZED);
     }
 
+    /** Accepts a matching audience encoded as a single string. */
     @Test
     @OperateOnDeployment(NAME)
     public void testAudienceString(@ArquillianResource URL deploymentUrl) throws Exception {
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl(deploymentUrl), createSignedJwt(), SC_OK));
     }
 
+    /** Accepts a matching audience in an array even when preceded by a nonmatching audience. */
     @Test
     @OperateOnDeployment(NAME)
     public void testAudienceArray(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -289,6 +286,7 @@ public class SignedJwtTokenRealmTestCase {
                 withAudience(token, "[\"other-application\",\"" + AUDIENCE + "\"]"), SC_OK));
     }
 
+    /** Rejects omission of the required audience after a successful authentication control. */
     @Test
     @OperateOnDeployment(NAME)
     public void testMissingAudience(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -299,6 +297,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, withAudience(token, null), SC_UNAUTHORIZED);
     }
 
+    /** Rejects empty string and empty array audiences after a successful authentication control. */
     @Test
     @OperateOnDeployment(NAME)
     public void testEmptyAudience(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -310,6 +309,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, withAudience(token, "[]"), SC_UNAUTHORIZED);
     }
 
+    /** Rejects nonmatching string and array audiences without changing the signing key or other claims. */
     @Test
     @OperateOnDeployment(NAME)
     public void testWrongAudience(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -322,6 +322,7 @@ public class SignedJwtTokenRealmTestCase {
                 withAudience(token, "[\"other-application\",\"another-application\"]"), SC_UNAUTHORIZED);
     }
 
+    /** Accepts a token whose expiry and not-before times include the current instant. */
     @Test
     @OperateOnDeployment(NAME)
     public void testValidLifetime(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -330,6 +331,7 @@ public class SignedJwtTokenRealmTestCase {
                 createJwtWithTimeClaims(now + 3600, now - 3600), SC_OK));
     }
 
+    /** Rejects a past expiry while preserving the successfully authenticated token's other claims. */
     @Test
     @OperateOnDeployment(NAME)
     public void testExpiredToken(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -342,6 +344,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, createJwtWithTimeClaims(now - 1800, now - 3600), SC_UNAUTHORIZED);
     }
 
+    /** Rejects a future not-before time while preserving the successfully authenticated token's other claims. */
     @Test
     @OperateOnDeployment(NAME)
     public void testFutureNotBefore(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -354,6 +357,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, createJwtWithTimeClaims(now + 3600, now + 1800), SC_UNAUTHORIZED);
     }
 
+    /** Accepts omission of exp, nbf or both because neither time claim is mandatory. */
     @Test
     @OperateOnDeployment(NAME)
     public void testAbsentTimeClaims(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -368,6 +372,7 @@ public class SignedJwtTokenRealmTestCase {
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, createJwtWithTimeClaims(null, null), SC_OK));
     }
 
+    /** Rejects a signature made with a different private key after verifying the configured signer. */
     @Test
     @OperateOnDeployment(NAME)
     public void testWrongSigningKey(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -382,6 +387,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, wrongKeyToken, SC_UNAUTHORIZED);
     }
 
+    /** Rejects a changed principal payload when the original signature is retained. */
     @Test
     @OperateOnDeployment(NAME)
     public void testTamperedPayload(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -398,6 +404,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, tamperedToken, SC_UNAUTHORIZED);
     }
 
+    /** Rejects an unsigned token when the realm has a signature verification key. */
     @Test
     @OperateOnDeployment(NAME)
     public void testUnsignedTokenRejected(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -411,6 +418,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, unsignedToken, SC_UNAUTHORIZED);
     }
 
+    /** Verifies a token using the public key from the configured certificate alias. */
     @Test
     @OperateOnDeployment(CERTIFICATE_REALM)
     public void testKeyStoreCertificate(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -418,6 +426,7 @@ public class SignedJwtTokenRealmTestCase {
                 createSignedJwt(certificateSigningKey), SC_OK));
     }
 
+    /** Rejects another certificate's signer even when that certificate is present in the same store. */
     @Test
     @OperateOnDeployment(CERTIFICATE_REALM)
     public void testKeyStoreWrongSigningKey(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -430,6 +439,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, otherCertificateSigningKey), SC_UNAUTHORIZED);
     }
 
+    /** Selects each configured local verification key by its token kid. */
     @Test
     @OperateOnDeployment(KEY_MAP_REALM)
     public void testLocalKeyMap(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -440,6 +450,7 @@ public class SignedJwtTokenRealmTestCase {
                 createSignedJwt(secondLocalSigningKeys.getPrivate(), SECOND_KEY_ID), SC_OK));
     }
 
+    /** Rejects an unknown kid even when the token is signed by a configured local key. */
     @Test
     @OperateOnDeployment(KEY_MAP_REALM)
     public void testUnknownLocalKeyId(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -452,6 +463,7 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, firstLocalSigningKeys.getPrivate()), SC_UNAUTHORIZED);
     }
 
+    /** Rejects a token signed by another configured map key instead of the key selected by kid. */
     @Test
     @OperateOnDeployment(KEY_MAP_REALM)
     public void testLocalKeyMismatch(@ArquillianResource URL deploymentUrl) throws Exception {
@@ -464,15 +476,11 @@ public class SignedJwtTokenRealmTestCase {
         makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, secondLocalSigningKeys.getPrivate()), SC_UNAUTHORIZED);
     }
 
-    static URL principalUrl(URL deploymentUrl) throws Exception {
-        return new URL(deploymentUrl.toExternalForm() + PrincipalPrintingServlet.SERVLET_PATH.substring(1));
-    }
-
     private static String createSignedJwt() throws Exception {
         return createSignedJwt(signingKeys.getPrivate());
     }
 
-    static String createSignedJwt(PrivateKey privateKey) throws Exception {
+    private static String createSignedJwt(PrivateKey privateKey) throws Exception {
         return createSignedJwt(privateKey, null);
     }
 
@@ -496,10 +504,6 @@ public class SignedJwtTokenRealmTestCase {
         String signingInput = encodedHeader(keyId, algorithm) + "."
                 + BASE64_URL.encodeToString(claims.getBytes(StandardCharsets.UTF_8));
         return signJwt(signingInput, privateKey, algorithm);
-    }
-
-    private static String encodedHeader(String keyId) {
-        return encodedHeader(keyId, "RS256");
     }
 
     private static String withIssuer(String token, String issuer) throws Exception {
@@ -545,39 +549,10 @@ public class SignedJwtTokenRealmTestCase {
                 signingKeys.getPrivate());
     }
 
-    private static String encodedHeader(String keyId, String algorithm) {
-        String header = "{\"alg\":\"" + algorithm + "\",\"typ\":\"JWT\""
-                + (keyId == null ? "" : ",\"kid\":\"" + keyId + "\"") + "}";
-        return BASE64_URL.encodeToString(header.getBytes(StandardCharsets.UTF_8));
-    }
-
-    static String publicKeyPem(PublicKey publicKey) {
-        return "-----BEGIN PUBLIC KEY-----\n"
-                + Base64.getMimeEncoder(64, new byte[] { '\n' }).encodeToString(publicKey.getEncoded())
-                + "\n-----END PUBLIC KEY-----";
-    }
-
-    private static String signJwt(String signingInput, PrivateKey privateKey) throws Exception {
-        return signJwt(signingInput, privateKey, "RS256");
-    }
-
-    private static String signJwt(String signingInput, PrivateKey privateKey, String algorithm) throws Exception {
-        String signatureAlgorithm = switch (algorithm) {
-            case "RS256" -> "SHA256withRSA";
-            case "RS384" -> "SHA384withRSA";
-            case "RS512" -> "SHA512withRSA";
-            case "PS256" -> "RSASSA-PSS";
-            default -> throw new IllegalArgumentException("Unsupported test signing algorithm: " + algorithm);
-        };
-        Signature signature = Signature.getInstance(signatureAlgorithm);
-        if ("PS256".equals(algorithm)) {
-            signature.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
-        }
-        signature.initSign(privateKey);
-        signature.update(signingInput.getBytes(StandardCharsets.US_ASCII));
-        return signingInput + "." + BASE64_URL.encodeToString(signature.sign());
-    }
-
+    /**
+     * Configures generated PEM, certificate-alias and local-map JWT realms, plus sub-principal and group-based
+     * authorization.
+     */
     static class ServerSetupTask extends AbstractElytronSetupTask {
 
         private Path directory;
@@ -686,21 +661,5 @@ public class SignedJwtTokenRealmTestCase {
                 otherCertificateSigningKey = null;
             }
         }
-    }
-
-    static void addHttpAuthentication(List<ConfigurableElement> elements, String name) {
-        elements.add(SimpleSecurityDomain.builder().withName(name)
-                .withDefaultRealm(name)
-                .withPermissionMapper("default-permission-mapper")
-                .withRealms(SimpleSecurityDomain.SecurityDomainRealm.builder().withRealm(name)
-                        .withRoleDecoder("groups-to-roles").build())
-                .build());
-        elements.add(SimpleHttpAuthenticationFactory.builder().withName(name)
-                .withHttpServerMechanismFactory("global")
-                .withSecurityDomain(name)
-                .addMechanismConfiguration(MechanismConfiguration.builder()
-                        .withMechanismName("BEARER_TOKEN").build())
-                .build());
-        elements.add(UndertowApplicationSecurityDomain.builder().withName(name).httpAuthenticationFactory(name).build());
     }
 }

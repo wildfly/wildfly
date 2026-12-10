@@ -11,12 +11,13 @@ import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
 import org.wildfly.security.auth.server.SecurityDomain;
 import org.wildfly.security.authz.Attributes;
 
 /**
  * Reports token identity attributes and servlet roles after bearer authentication.
+ *
+ * @author <a href="mailto:darran.lofthouse@jboss.com">Darran Lofthouse</a>
  */
 @WebServlet(urlPatterns = { "/identity", "/user", "/audit", "/admin" })
 public class TokenRealmAuthorizationServlet extends HttpServlet {

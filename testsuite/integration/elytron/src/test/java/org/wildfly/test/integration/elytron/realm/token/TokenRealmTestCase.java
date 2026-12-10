@@ -4,21 +4,18 @@
  */
 package org.wildfly.test.integration.elytron.realm.token;
 
-import static jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN;
-import static jakarta.servlet.http.HttpServletResponse.SC_OK;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
+import static org.apache.http.HttpStatus.SC_FORBIDDEN;
+import static org.apache.http.HttpStatus.SC_OK;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
 import static org.jboss.as.test.shared.CliUtils.asAbsolutePath;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 
 import java.io.File;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Base64;
-import java.util.Base64.Encoder;
 
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
@@ -27,13 +24,9 @@ import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.controller.client.ModelControllerClient;
-import org.jboss.as.test.integration.security.common.Utils;
-import org.jboss.shrinkwrap.api.ShrinkWrap;
-import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 import org.wildfly.security.auth.permission.LoginPermission;
 import org.wildfly.test.security.common.AbstractElytronSetupTask;
 import org.wildfly.test.security.common.elytron.ConfigurableElement;
@@ -45,8 +38,8 @@ import org.wildfly.test.security.common.elytron.SimpleHttpAuthenticationFactory;
 import org.wildfly.test.security.common.elytron.SimplePermissionMapper;
 import org.wildfly.test.security.common.elytron.SimpleSecurityDomain;
 import org.wildfly.test.security.common.elytron.TokenRealm;
-import org.wildfly.test.undertow.common.UndertowApplicationSecurityDomain;
 import org.wildfly.test.stabilitylevel.StabilityServerSetupSnapshotRestoreTasks;
+import org.wildfly.test.undertow.common.UndertowApplicationSecurityDomain;
 
 /**
  * Authentication tests for Elytron Token Realm.
@@ -58,6 +51,7 @@ import org.wildfly.test.stabilitylevel.StabilityServerSetupSnapshotRestoreTasks;
 @RunAsClient
 @ServerSetup({
         TokenRealmTestCase.ServerSetupTask.class,
+        // Community is required for the token-realm principal-transformer attribute.
         StabilityServerSetupSnapshotRestoreTasks.Community.class
 })
 public class TokenRealmTestCase {
@@ -74,30 +68,27 @@ public class TokenRealmTestCase {
     private static final String TOKEN_REALM_DOMAIN = "token_realm_domain";
     private static final String TOKEN_REALM_PRINCIPAL_TRANSFORMER_NAME = "token_realm_principal_transformer";
     private static final String TOKEN_REALM_PRINCIPAL_TRANSFORMER_DOMAIN = "token_realm_principal_transformer_domain";
-    private static final Encoder B64_ENCODER = Base64.getUrlEncoder().withoutPadding();
-    private static final String JWT_HEADER_B64 = B64_ENCODER.encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
     private static final String JWT_ISSUER_1 = "issuer1.wildfly.org";
 
     private static final File AUDIT_LOG_FILE = Paths.get("target", TokenRealmTestCase.class.getSimpleName() + "-test-audit.log").toFile();
 
+    /** Keyless JWT authentication with principal-specific login permission. */
     @Deployment(name = DEPLOYMENT)
     public static WebArchive deploymentForEvidence() {
-        return deployment(DEPLOYMENT,"token-realm-web.xml");
+        return deployment(DEPLOYMENT);
     }
 
+    /** Keyless JWT authentication with principal transformation before permission checks. */
     @Deployment(name = DEPLOYMENT_PRINCIPAL_TRANSFORMER)
     public static WebArchive deploymentForEvidenceWithPrincipalTransformer() {
-        return deployment(DEPLOYMENT_PRINCIPAL_TRANSFORMER,"token-realm-web.xml");
+        return deployment(DEPLOYMENT_PRINCIPAL_TRANSFORMER);
     }
 
-    private static WebArchive deployment(String name, String webXml) {
-        final WebArchive war = ShrinkWrap.create(WebArchive.class, name + ".war");
-        war.add(new StringAsset(INDEX_PAGE_CONTENT_REQUESTED),"index.html");
-        war.addAsWebInfResource(TokenRealmTestCase.class.getPackage(), webXml, "web.xml");
-        war.addAsWebInfResource(Utils.getJBossWebXmlAsset(name),"jboss-web.xml");
-        return war;
+    private static WebArchive deployment(String name) {
+        return TokenRealmTestSupport.indexDeployment(name, INDEX_PAGE_CONTENT_REQUESTED);
     }
 
+    /** Accepts the permitted principal in a keyless realm and denies a principal lacking login permission. */
     @Test
     @OperateOnDeployment(DEPLOYMENT)
     public void testTokenRealm(@ArquillianResource URL webAppUrl) throws Exception {
@@ -108,6 +99,7 @@ public class TokenRealmTestCase {
         assertNotEquals(INDEX_PAGE_CONTENT_REQUESTED, result);
     }
 
+    /** Applies the configured principal transformation before evaluating the principal's login permission. */
     @Test
     @OperateOnDeployment(DEPLOYMENT_PRINCIPAL_TRANSFORMER)
     public void testTokenRealmWithPrincipalTransformer(@ArquillianResource URL webAppUrl) throws Exception {
@@ -126,9 +118,13 @@ public class TokenRealmTestCase {
                 + "\"aud\": \"%1$s\"," //
                 + "\"groups\": [\"%2$s\"]" //
                 + "}", issuer, userName, principal);
-        return JWT_HEADER_B64 + "." + B64_ENCODER.encodeToString(jwtPayload.getBytes(StandardCharsets.UTF_8)) + ".";
+        return JwtTestSupport.unsigned(jwtPayload);
     }
 
+    /**
+     * Configures keyless JWT realms with issuer validation, principal-specific login permission and optional principal
+     * transformation.
+     */
     static class ServerSetupTask extends AbstractElytronSetupTask {
         @Override
         protected ConfigurableElement[] getConfigurableElements() {
