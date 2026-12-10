@@ -22,7 +22,7 @@ The `ee` subsystem configuration may be used to:
 
 * customise the deployment of EE applications.
 * create instances of Jakarta Concurrency resources.
-* define the JNDI names for the Jakarta EE platform mandated default resources, that must be made available via Resource injection and JNDI to applications.
+* define the JNDI names of the Jakarta EE platform mandated default resources that must be made available to applications via resource injection and JNDI.
 
 include::EE_Application_Deployment_Configuration.adoc[]
 
