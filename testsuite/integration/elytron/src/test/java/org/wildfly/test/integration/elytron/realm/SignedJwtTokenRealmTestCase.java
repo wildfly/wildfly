@@ -5,18 +5,29 @@
 package org.wildfly.test.integration.elytron.realm;
 
 import static jakarta.servlet.http.HttpServletResponse.SC_OK;
+import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
 import static org.junit.Assert.assertEquals;
 
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.PrivateKey;
 import java.security.Signature;
 import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
+
+import javax.security.auth.x500.X500Principal;
 
 import org.jboss.arquillian.container.test.api.Deployment;
+import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
@@ -29,10 +40,13 @@ import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.wildfly.security.x500.cert.SelfSignedX509CertificateAndSigningKey;
 import org.wildfly.test.security.common.AbstractElytronSetupTask;
 import org.wildfly.test.security.common.elytron.ConfigurableElement;
+import org.wildfly.test.security.common.elytron.CredentialReference;
 import org.wildfly.test.security.common.elytron.MechanismConfiguration;
 import org.wildfly.test.security.common.elytron.SimpleHttpAuthenticationFactory;
+import org.wildfly.test.security.common.elytron.SimpleKeyStore;
 import org.wildfly.test.security.common.elytron.SimpleSecurityDomain;
 import org.wildfly.test.security.common.elytron.TokenRealm;
 import org.wildfly.test.undertow.common.UndertowApplicationSecurityDomain;
@@ -49,47 +63,175 @@ import org.wildfly.test.undertow.common.UndertowApplicationSecurityDomain;
 public class SignedJwtTokenRealmTestCase {
 
     private static final String NAME = "signed-jwt-token-realm";
+    private static final String CERTIFICATE_REALM = NAME + "-certificate";
+    private static final String KEY_STORE = NAME + "-key-store";
+    private static final String CERTIFICATE_ALIAS = "jwt-signer";
+    private static final String STORE_PASSWORD = "test-password";
     private static final String PRINCIPAL = "signed-user@wildfly.org";
     private static final String ISSUER = "issuer.wildfly.org";
     private static final String AUDIENCE = "signed-jwt-application";
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
 
     private static KeyPair signingKeys;
+    private static PrivateKey certificateSigningKey;
+    private static PrivateKey otherCertificateSigningKey;
 
-    @Deployment
+    @Deployment(name = NAME)
     public static WebArchive deployment() {
-        return ShrinkWrap.create(WebArchive.class, NAME + ".war")
+        return deployment(NAME);
+    }
+
+    @Deployment(name = CERTIFICATE_REALM)
+    public static WebArchive certificateDeployment() {
+        return deployment(CERTIFICATE_REALM);
+    }
+
+    private static WebArchive deployment(String name) {
+        return ShrinkWrap.create(WebArchive.class, name + ".war")
                 .addClass(PrincipalPrintingServlet.class)
                 .addAsWebInfResource(SignedJwtTokenRealmTestCase.class.getPackage(), "token-realm-web.xml", "web.xml")
-                .addAsWebInfResource(Utils.getJBossWebXmlAsset(NAME), "jboss-web.xml");
+                .addAsWebInfResource(Utils.getJBossWebXmlAsset(name), "jboss-web.xml");
     }
 
     @Test
+    @OperateOnDeployment(NAME)
     public void testPemSignature(@ArquillianResource URL deploymentUrl) throws Exception {
-        URL principalUrl = new URL(deploymentUrl.toExternalForm() + PrincipalPrintingServlet.SERVLET_PATH.substring(1));
+        URL principalUrl = principalUrl(deploymentUrl);
         assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, createSignedJwt(), SC_OK));
     }
 
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testWrongSigningKey(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        String signingInput = token.substring(0, token.lastIndexOf('.'));
+        String wrongKeyToken = signJwt(signingInput, generator.generateKeyPair().getPrivate());
+        makeCallWithTokenAuthn(principalUrl, wrongKeyToken, SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testTamperedPayload(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        String[] parts = token.split("\\.");
+        String claims = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+        String tamperedClaims = claims.replace(PRINCIPAL, "tampered-user@wildfly.org");
+        // Keep the original signature while changing only the principal in an otherwise valid payload.
+        String tamperedToken = parts[0] + "." + BASE64_URL.encodeToString(tamperedClaims.getBytes(StandardCharsets.UTF_8))
+                + "." + parts[2];
+        makeCallWithTokenAuthn(principalUrl, tamperedToken, SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testUnsignedTokenRejected(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt();
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        String[] parts = token.split("\\.");
+        String unsignedHeader = BASE64_URL.encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+        String unsignedToken = unsignedHeader + "." + parts[1] + ".";
+        makeCallWithTokenAuthn(principalUrl, unsignedToken, SC_UNAUTHORIZED);
+    }
+
+    @Test
+    @OperateOnDeployment(CERTIFICATE_REALM)
+    public void testKeyStoreCertificate(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl(deploymentUrl),
+                createSignedJwt(certificateSigningKey), SC_OK));
+    }
+
+    @Test
+    @OperateOnDeployment(CERTIFICATE_REALM)
+    public void testKeyStoreWrongSigningKey(@ArquillianResource URL deploymentUrl) throws Exception {
+        URL principalUrl = principalUrl(deploymentUrl);
+        String token = createSignedJwt(certificateSigningKey);
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(principalUrl, token, SC_OK));
+
+        // The other certificate is present in the same store, but is not the configured alias.
+        String signingInput = token.substring(0, token.lastIndexOf('.'));
+        makeCallWithTokenAuthn(principalUrl, signJwt(signingInput, otherCertificateSigningKey), SC_UNAUTHORIZED);
+    }
+
+    private static URL principalUrl(URL deploymentUrl) throws Exception {
+        return new URL(deploymentUrl.toExternalForm() + PrincipalPrintingServlet.SERVLET_PATH.substring(1));
+    }
+
     private static String createSignedJwt() throws Exception {
+        return createSignedJwt(signingKeys.getPrivate());
+    }
+
+    private static String createSignedJwt(PrivateKey privateKey) throws Exception {
         String header = "{\"alg\":\"RS256\",\"typ\":\"JWT\"}";
         String claims = "{\"username\":\"" + PRINCIPAL + "\",\"iss\":\"" + ISSUER + "\",\"aud\":\"" + AUDIENCE
                 + "\",\"exp\":" + (Instant.now().getEpochSecond() + 3600) + ",\"groups\":[\"userA\"]}";
         String signingInput = BASE64_URL.encodeToString(header.getBytes(StandardCharsets.UTF_8)) + "."
                 + BASE64_URL.encodeToString(claims.getBytes(StandardCharsets.UTF_8));
+        return signJwt(signingInput, privateKey);
+    }
+
+    private static String signJwt(String signingInput, PrivateKey privateKey) throws Exception {
         Signature signature = Signature.getInstance("SHA256withRSA");
-        signature.initSign(signingKeys.getPrivate());
+        signature.initSign(privateKey);
         signature.update(signingInput.getBytes(StandardCharsets.US_ASCII));
         return signingInput + "." + BASE64_URL.encodeToString(signature.sign());
     }
 
     static class ServerSetupTask extends AbstractElytronSetupTask {
 
+        private Path directory;
+
         @Override
         protected void setup(ModelControllerClient client) throws Exception {
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048);
-            signingKeys = generator.generateKeyPair();
-            super.setup(client);
+            try {
+                KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+                generator.initialize(2048);
+                signingKeys = generator.generateKeyPair();
+                directory = Files.createTempDirectory(Path.of("target"), NAME + "-").toAbsolutePath();
+                createKeyStore();
+                super.setup(client);
+            } catch (Exception | Error e) {
+                try {
+                    cleanupKeys();
+                } catch (Exception cleanupFailure) {
+                    e.addSuppressed(cleanupFailure);
+                }
+                throw e;
+            }
+        }
+
+        private void createKeyStore() throws Exception {
+            SelfSignedX509CertificateAndSigningKey signer = certificate("JWT signer");
+            SelfSignedX509CertificateAndSigningKey otherSigner = certificate("Other JWT signer");
+            certificateSigningKey = signer.getSigningKey();
+            otherCertificateSigningKey = otherSigner.getSigningKey();
+
+            KeyStore store = KeyStore.getInstance("PKCS12");
+            store.load(null, null);
+            store.setCertificateEntry(CERTIFICATE_ALIAS, signer.getSelfSignedCertificate());
+            store.setCertificateEntry("other-signer", otherSigner.getSelfSignedCertificate());
+            try (var out = Files.newOutputStream(directory.resolve("signers.p12"))) {
+                store.store(out, STORE_PASSWORD.toCharArray());
+            }
+        }
+
+        private static SelfSignedX509CertificateAndSigningKey certificate(String commonName) {
+            ZonedDateTime now = ZonedDateTime.now();
+            return SelfSignedX509CertificateAndSigningKey.builder()
+                    .setDn(new X500Principal("CN=" + commonName))
+                    .setKeyAlgorithmName("RSA").setKeySize(2048)
+                    .setSignatureAlgorithmName("SHA256withRSA")
+                    .setNotValidBefore(now.minusDays(1)).setNotValidAfter(now.plusDays(30))
+                    .build();
         }
 
         @Override
@@ -97,25 +239,36 @@ public class SignedJwtTokenRealmTestCase {
             String publicKey = "-----BEGIN PUBLIC KEY-----\n"
                     + Base64.getMimeEncoder(64, new byte[] { '\n' }).encodeToString(signingKeys.getPublic().getEncoded())
                     + "\n-----END PUBLIC KEY-----";
-            return new ConfigurableElement[] {
-                    TokenRealm.builder(NAME)
-                            .withJwt(TokenRealm.jwtBuilder().withPublicKey(publicKey).withIssuer(ISSUER)
-                                    .withAudience(AUDIENCE).build())
-                            .build(),
-                    SimpleSecurityDomain.builder().withName(NAME)
-                            .withDefaultRealm(NAME)
-                            .withPermissionMapper("default-permission-mapper")
-                            .withRealms(SimpleSecurityDomain.SecurityDomainRealm.builder().withRealm(NAME)
-                                    .withRoleDecoder("groups-to-roles").build())
-                            .build(),
-                    SimpleHttpAuthenticationFactory.builder().withName(NAME)
-                            .withHttpServerMechanismFactory("global")
-                            .withSecurityDomain(NAME)
-                            .addMechanismConfiguration(MechanismConfiguration.builder()
-                                    .withMechanismName("BEARER_TOKEN").build())
-                            .build(),
-                    UndertowApplicationSecurityDomain.builder().withName(NAME).httpAuthenticationFactory(NAME).build()
-            };
+            List<ConfigurableElement> elements = new ArrayList<>();
+            elements.add(SimpleKeyStore.builder().withName(KEY_STORE)
+                    .withPath(org.wildfly.test.security.common.elytron.Path.builder()
+                            .withPath(directory.resolve("signers.p12").toString()).build())
+                    .withCredentialReference(CredentialReference.builder().withClearText(STORE_PASSWORD).build())
+                    .withType("PKCS12").withRequired(true).build());
+            elements.add(TokenRealm.builder(NAME)
+                    .withJwt(TokenRealm.jwtBuilder().withPublicKey(publicKey).withIssuer(ISSUER)
+                            .withAudience(AUDIENCE).build())
+                    .build());
+            elements.add(TokenRealm.builder(CERTIFICATE_REALM)
+                    .withJwt(TokenRealm.jwtBuilder().withKeyStore(KEY_STORE).withCertificate(CERTIFICATE_ALIAS)
+                            .withIssuer(ISSUER).withAudience(AUDIENCE).build())
+                    .build());
+            for (String name : new String[] { NAME, CERTIFICATE_REALM }) {
+                elements.add(SimpleSecurityDomain.builder().withName(name)
+                        .withDefaultRealm(name)
+                        .withPermissionMapper("default-permission-mapper")
+                        .withRealms(SimpleSecurityDomain.SecurityDomainRealm.builder().withRealm(name)
+                                .withRoleDecoder("groups-to-roles").build())
+                        .build());
+                elements.add(SimpleHttpAuthenticationFactory.builder().withName(name)
+                        .withHttpServerMechanismFactory("global")
+                        .withSecurityDomain(name)
+                        .addMechanismConfiguration(MechanismConfiguration.builder()
+                                .withMechanismName("BEARER_TOKEN").build())
+                        .build());
+                elements.add(UndertowApplicationSecurityDomain.builder().withName(name).httpAuthenticationFactory(name).build());
+            }
+            return elements.toArray(new ConfigurableElement[0]);
         }
 
         @Override
@@ -123,7 +276,21 @@ public class SignedJwtTokenRealmTestCase {
             try {
                 super.tearDown(client);
             } finally {
+                cleanupKeys();
+            }
+        }
+
+        private void cleanupKeys() throws Exception {
+            try {
+                if (directory != null) {
+                    Files.deleteIfExists(directory.resolve("signers.p12"));
+                    Files.deleteIfExists(directory);
+                    directory = null;
+                }
+            } finally {
                 signingKeys = null;
+                certificateSigningKey = null;
+                otherCertificateSigningKey = null;
             }
         }
     }
