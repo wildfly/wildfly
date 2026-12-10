@@ -26,8 +26,14 @@ import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.net.ssl.SSLContext;
 
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
+import com.sun.net.httpserver.HttpsServer;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
@@ -303,18 +309,38 @@ public class OAuth2IntrospectionTokenRealmTestCase {
     static final class Endpoint {
         private final List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
         volatile String response = ACTIVE_RESPONSE;
+        final AtomicInteger tlsAttempts = new AtomicInteger();
         private HttpServer server;
         private ExecutorService executor;
         private String host;
+        private String scheme;
 
         void start(String host) throws Exception {
+            start(host, null);
+        }
+
+        void start(String host, SSLContext sslContext) throws Exception {
             this.host = host;
+            scheme = sslContext == null ? "http" : "https";
             executor = Executors.newCachedThreadPool(runnable -> {
                 Thread thread = new Thread(runnable, NAME + "-endpoint");
                 thread.setDaemon(true);
                 return thread;
             });
-            server = HttpServer.create(new InetSocketAddress(InetAddress.getByName(host), 0), 0);
+            InetSocketAddress address = new InetSocketAddress(InetAddress.getByName(host), 0);
+            if (sslContext == null) {
+                server = HttpServer.create(address, 0);
+            } else {
+                HttpsServer https = HttpsServer.create(address, 0);
+                server = https;
+                https.setHttpsConfigurator(new HttpsConfigurator(sslContext) {
+                    @Override
+                    public void configure(HttpsParameters parameters) {
+                        tlsAttempts.incrementAndGet();
+                        super.configure(parameters);
+                    }
+                });
+            }
             server.createContext("/introspect", exchange -> {
                 try {
                     requests.add(new RecordedRequest(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
@@ -323,6 +349,8 @@ public class OAuth2IntrospectionTokenRealmTestCase {
                             new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
                     byte[] body = response.getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    // Do not let a connection authenticated under ANY mask a later DEFAULT check.
+                    exchange.getResponseHeaders().set("Connection", "close");
                     exchange.sendResponseHeaders(SC_OK, body.length);
                     exchange.getResponseBody().write(body);
                 } finally {
@@ -334,7 +362,17 @@ public class OAuth2IntrospectionTokenRealmTestCase {
         }
 
         String url() {
-            return "http://" + NetworkUtils.formatPossibleIpv6Address(host) + ":" + server.getAddress().getPort() + "/introspect";
+            return scheme + "://" + NetworkUtils.formatPossibleIpv6Address(host) + ":" + server.getAddress().getPort() + "/introspect";
+        }
+
+        int requestCount() {
+            return requests.size();
+        }
+
+        void reset() {
+            response = ACTIVE_RESPONSE;
+            requests.clear();
+            tlsAttempts.set(0);
         }
 
         void stop() {
@@ -348,9 +386,9 @@ public class OAuth2IntrospectionTokenRealmTestCase {
                     executor.shutdownNow();
                     executor = null;
                 }
-                requests.clear();
-                response = ACTIVE_RESPONSE;
+                reset();
                 host = null;
+                scheme = null;
             }
         }
     }
