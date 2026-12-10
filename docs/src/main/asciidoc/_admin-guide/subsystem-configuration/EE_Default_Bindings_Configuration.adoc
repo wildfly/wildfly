@@ -21,34 +21,28 @@ for each of the following resources:
 
 The EE subsystem looks up the default instances from JNDI, using the
 names in the default bindings configuration, before placing those in the
-standard JNDI names, such as `java:comp/DefaultManagedExecutorService`:
+spec-defined JNDI names, such as `java:comp/DefaultManagedExecutorService`:
 
 [source,xml,options="nowrap"]
 ----
-  <default-bindings
- context-service="java:jboss/ee/concurrency/context/default"
- datasource="java:jboss/datasources/ExampleDS"
- jms-connection-factory="java:jboss/DefaultJMSConnectionFactory"
- managed-executor-service="java:jboss/ee/concurrency/executor/default"
- managed-scheduled-executor-service="java:jboss/ee/concurrency/scheduler/default"
- managed-thread-factory="java:jboss/ee/concurrency/factory/default" />
+<default-bindings
+    context-service="java:jboss/ee/concurrency/context/default"
+    datasource="java:jboss/datasources/ExampleDS"
+    jms-connection-factory="java:jboss/DefaultJMSConnectionFactory"
+    managed-executor-service="java:jboss/ee/concurrency/executor/default"
+    managed-scheduled-executor-service="java:jboss/ee/concurrency/scheduler/default"
+    managed-thread-factory="java:jboss/ee/concurrency/factory/default" />
 ----
 
-Above bindings become application dependencies upon deployment. However in some cases 
-they might not be required or covered by non-default resources. In such case default binding could be:
-[.result]
-====
-* rewritten - to point to user configured resource( :write-attribute(name=...,value=...) )
-* undefined - if there is no need for runtime dependency( :undefine-attribute(name=...) )
-====
+Above bindings become application dependencies upon deployment. However, in some cases
+a default binding might not be required by any application, or its out-of-the-box value
+may not match the resources in your configuration. In such a case the default binding could be:
+
+* rewritten - to point to user configured resource( `:write-attribute(name=...,value=...)` )
+* undefined - if there is no need for the binding ( `:undefine-attribute(name=...)` )
 
 [NOTE]
 
-The default bindings are optional, if the jndi name for a default
-binding is not configured then the related resource will not be
-available to EE applications.
-
-[NOTE]
-
-If default EE resources are not required and bindings do not point at them,
-it is safe to remove or turn off default services.
+The default bindings are optional.
+The EE specifications require that WildFly provide them in our out-of-the-box configurations files,
+ but if default EE resources are not referenced by your applications it is safe to remove them from the configuration.

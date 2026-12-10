@@ -10,7 +10,7 @@ ifdef::env-github[]
 endif::[]
 
 The EE subsystem configuration allows the customisation of the
-deployment behaviour for EE Applications.
+deployment behaviour for EE applications.
 
 [[global-modules]]
 == Global Modules
@@ -37,19 +37,20 @@ reference.
 
 The optional `annotations` attribute, which defaults to `false`,
 indicates if a pre-computed annotation index should be imported from
-META-INF/jandex.idx
+`META-INF/jandex.idx`.
 
 The optional `services` attribute indicates if any services exposed in
-META-INF/services should be made available to the deployments class
+`META-INF/services` should be made available to the deployment's class
 loader, and defaults to `false`.
 
 The optional `meta-inf` attribute, which defaults to `true`, indicates
-if the Module's `META-INF` path should be available to the deployment's
+if resources in the module's `META-INF` path should be available to the deployment's
 class loader.
 
 [[global-directory]]
 == Global Directory
-Global modules can be used to share common libraries across all deployed applications, but it could be impractical if the name of a shared library changes very often or if there are many libraries you want to share. Both cases will require changes in the underlying module.xml that represents this global module.
+Global modules can be used to share common libraries across all deployed applications, but maintaining a normal JBoss Modules module could be impractical if the name of a shared library changes very often or if there are many libraries you want to share.
+Both cases would require changes in the underlying `module.xml` file that defines the module.
 
 The EE subsystem allows the configuration of a global directory, which represents a directory tree scanned automatically to include .jar files and resources as a single additional dependency. This module dependency is added as a system dependency on each deployed application. Basically, with a global directory, you will be relying on WildFly to automate the maintenance and configuration of a JBoss Modules module that represents the jar files and resources of a specific directory.
 
@@ -62,12 +63,12 @@ You can configure a global directory using the following operation:
 
 The following attributes are available on the global-directory resource:
 
-* path: The path of the directory to scan. (Mandatory)
-* relative-to: The name of another previously named path, or of one of the standard paths provided by the system. (Optional)
+* `path`: The path of the directory to scan. (Mandatory)
+* `relative-to`: The name of another previously named path, or of one of the standard paths provided by the system. (Optional)
 
-When a `global-directory` is created, the server establishes a JBoss Modules module with one https://jboss-modules.github.io/jboss-modules/manual/#path-resource-loader[Path Resource Loader] created using 'path' and 'relative-to' attributes and one https://jboss-modules.github.io/jboss-modules/manual/#jar-resource-loader[Jar Resource loader] for each jar file included in this directory and its subdirectories.
+When a `global-directory` is created, the server establishes a JBoss Modules module with one https://jboss-modules.github.io/jboss-modules/manual/#path-resource-loader[Path Resource Loader] created using the `path` and `relative-to` attributes and one https://jboss-modules.github.io/jboss-modules/manual/#jar-resource-loader[Jar Resource loader] for each jar file included in this directory and its subdirectories.
 
-The 'Path Resource Loader' will make available any file as a resource to the application. The 'Jar Resource loader' will make available any class inside of the jar file to the applications.
+The Path Resource Loader will make available to all applications any file in the path as a classloading resource. The Jar Resource Loader will make available to all applications any class inside of the jar file.
 
 For example, suppose you have configured one global directory pointing to the following directory tree:
 ....
@@ -96,32 +97,42 @@ The JBoss Modules module generated after scanning this global-directory will be 
     </resources>
 
     <dependencies>
-        <module name="javaee.api"/>
+        <module name="wildflyee.api"/>
     </dependencies>
 </module>
 ....
 
-The name of the generated module follows the pattern _deployment.external.global-directory.{global-directory-name}_ and as such, it can be excluded selectively using your deployment-structure.xml.
+The name of the generated module follows the pattern _deployment.external.global-directory.{global-directory-name}_ and, as such, it can be excluded selectively using a `jboss-deployment-structure.xml` file in your application.
 
-All resources will be available from the application class loader. For example, you could access the above property files using the context ClassLoader of your current thread:
+All resources will be available from the application class loader. For example, you could access the above property files using the context `ClassLoader` of your current thread:
 
   Thread.currentThread().getContextClassLoader().getResourceAsStream("properties-1.properties");
   Thread.currentThread().getContextClassLoader().getResourceAsStream("A/B/properties-2.properties");
 
-All classes inside of each jar file will also be available, and the order of how the resource-root are created internally will govern the order of the class loading. The jar resources of the generated module will be created iterating over all jar files found in the directory tree. Each directory is scanned alphabetically starting from the root, and on each level, each subdirectory is also explored alphabetically until visiting all the branch. Files found on each level are also added in alphabetical order.
+All classes inside of each jar file will also be available, and the order of how the resource-roots are created internally will govern the order of the class loading. The jar resources of the generated module will be created by iterating over all jar files found in the directory tree. Each directory is scanned alphabetically starting from the root, and on each level, each subdirectory is also explored alphabetically. Files found on each level are also added in alphabetical order.
 
-Notice you should know which classes are exposed on each .jar file and avoid conflicts including the same class twice with incompatible binary change. In those cases, classloading errors are likely to occur. Specifically, you should not add classes that interfere with the classes the server already makes available for your application; the goal of a global directory is not to override and replace existing library versions shipped with the server. It is a facility that will allow moving common frameworks you usually add to your application libs to a common place to facilitate maintenance.
+[IMPORTANT]
+====
+You should know which classes are exposed by each .jar file and avoid conflicts from including the same class twice, particularly if the duplicated classes are not binary compatible. Otherwise, classloading errors are likely to occur. Specifically, you should not add classes that interfere with the classes the server already makes available for your application. The goal of a global directory is not to override and replace existing library versions shipped with the server. It is only intended to facilitate maintenance by allowing you to move common frameworks you usually package in multiple applications into a common place.
+====
 
-The module created from the shared directory is loaded as soon as the first application is deployed in the server after creating the global-directory. That means, if the server is started/restarted and there are no applications deployed, then the global directory is neither scanned nor the module loaded. Any change in any of the contents of the global-directory will require a server reload to make them available to the deployed applications.
+The module created from the shared directory is loaded as soon as the first application is deployed in the server after creating the global-directory.
+That means, if the server is started/restarted and there are no applications deployed, then the global directory is neither scanned nor the module loaded.
 
-In case of domain mode or distributed environments, it is the user responsibility to make the content of the configured global directory consistent across all the server instances, as well as distribute the jar files that they contain.
+[IMPORTANT]
+====
+Any change in any of the contents of the global-directory will require a server reload or restart to make the updated contents available to the deployed applications. Removing or replacing files in a global-directory while the server is running is not recommended.
+====
+
+In case of domain mode or distributed environments, it is the user's responsibility to make the content of the configured global directory consistent across all the server instances.
+WildFly's domain mode functionality does not attempt to manage global-directory content the way it manages deployment content.
 
 [[ear-subdeployments-isolation]]
 == EAR Subdeployments Isolation
 
-A flag indicating whether each of the subdeployments within a `.ear` can
+The `ear-subdeployments-isolated` attribute configures whether each of the subdeployments within an `.ear` can
 access classes belonging to another subdeployment within the same
-`.ear`. The default value is `false`, which allows the subdeployments to
+`.ear`. The default value is `false`, which allows subdeployments to
 see classes belonging to other subdeployments within the `.ear`.
 
 [source,xml,options="nowrap"]
@@ -141,33 +152,33 @@ myapp.ear
 |--- ejb2.jar
 ....
 
-If the `ear-subdeployments-isolated` is set to false, then the classes
+If `ear-subdeployments-isolated` is set to false, then the classes
 in `web.war` can access classes belonging to `ejb1.jar` and `ejb2.jar`.
 Similarly, classes from `ejb1.jar` can access classes from `ejb2.jar`
 (and vice-versa).
 
 [NOTE]
-
-This flag has no effect on the isolated classloader of the `.war`
-file(s), i.e. irrespective of whether this flag is set to `true` or
-`false`, the `.war` within a `.ear` will have a isolated classloader,
+====
+This flag has no effect on the isolated classloader of `.war`
+files. That is, irrespective of whether this flag is set to `true` or
+`false`, a `.war` within a `.ear` will have an isolated classloader,
 and other subdeployments within that `.ear` will not be able to access
 classes from that `.war`. This is as per spec.
+====
 
 [[property-replacement]]
 == Property Replacement
 
-The EE subsystem configuration includes flags to configure whether
-system property replacement will be done on XML descriptors and Java
-Annotations included in EE deployments.
+The EE subsystem configuration includes attributes to configure whether
+expression replacement will be done on values in XML descriptors and Java
+annotations included in EE deployments. Expressions are of the form `${...}`
+and are resolvable from system properties, environment variables or Elytron credential stores. Expression resolution has the same behavior as is provided for expressions in the WildFly configurtion files.
 
 [[spec-descriptor-property-replacement]]
 === Spec Descriptor Property Replacement
 
-Flag indicating whether system property replacement will be performed on
-standard EE XML descriptors. If not configured this defaults to
-`true`, however it is set to `false` in the standard configuration files
-shipped with WildFly.
+The `spec-descriptor-property-replacement` attribute configures whether expression replacement will be performed on standard EE XML descriptors.
+If not configured, this defaults to `true`; however it is set to `false` in the standard configuration files shipped with WildFly.
 
 [source,xml,options="nowrap"]
 ----
@@ -184,13 +195,13 @@ When enabled, properties can be replaced in the following deployment descriptors
 [[jboss-descriptor-property-replacement]]
 === JBoss Descriptor Property Replacement
 
-Flag indicating whether system property replacement will be performed on
+The `jboss-descriptor-property-replacement` attribute configures whether expression replacement will be performed on
 WildFly proprietary XML descriptors, such as `jboss-app.xml`. This
 defaults to `true`.
 
 [source,xml,options="nowrap"]
 ----
-  <jboss-descriptor-property-replacement>false</jboss-descriptor-property-replacement>
+  <jboss-descriptor-property-replacement>true</jboss-descriptor-property-replacement>
 ----
 
 When enabled, properties can be replaced in the following deployment descriptors:
@@ -204,8 +215,8 @@ When enabled, properties can be replaced in the following deployment descriptors
 [[annotation-property-replacement]]
 === Annotation Property Replacement
 
-Flag indicating whether system property replacement will be performed on
-Java annotations. The default value is `false`.
+The `annotation-property-replacement` attribute configures whether system property replacement will be performed on
+Java annotations defined by EE specifications. The default value is `false`.
 
 [source,xml,options="nowrap"]
 ----
