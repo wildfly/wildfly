@@ -1,0 +1,249 @@
+/*
+ * Copyright The WildFly Authors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.wildfly.test.integration.elytron.realm;
+
+import static jakarta.servlet.http.HttpServletResponse.SC_OK;
+import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
+import static org.jboss.as.test.integration.security.common.Utils.makeCallWithTokenAuthn;
+import static org.junit.Assert.assertEquals;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URL;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import com.sun.net.httpserver.HttpServer;
+import org.jboss.arquillian.container.test.api.Deployment;
+import org.jboss.arquillian.container.test.api.OperateOnDeployment;
+import org.jboss.arquillian.container.test.api.RunAsClient;
+import org.jboss.arquillian.junit.Arquillian;
+import org.jboss.arquillian.test.api.ArquillianResource;
+import org.jboss.as.arquillian.api.ServerSetup;
+import org.jboss.as.arquillian.api.ServerSetupTask;
+import org.jboss.as.arquillian.container.ManagementClient;
+import org.jboss.as.arquillian.setup.SnapshotServerSetupTask;
+import org.jboss.as.network.NetworkUtils;
+import org.jboss.as.test.integration.security.common.CoreUtils;
+import org.jboss.shrinkwrap.api.spec.WebArchive;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.wildfly.test.security.common.AbstractElytronSetupTask;
+import org.wildfly.test.security.common.elytron.ConfigurableElement;
+import org.wildfly.test.security.common.elytron.TokenRealm;
+
+/**
+ * OAuth2 introspection through a management-configured token realm and a secured application.
+ */
+@RunWith(Arquillian.class)
+@RunAsClient
+@ServerSetup({
+        SnapshotServerSetupTask.class,
+        OAuth2IntrospectionTokenRealmTestCase.EndpointSetupTask.class,
+        OAuth2IntrospectionTokenRealmTestCase.ElytronSetupTask.class
+})
+public class OAuth2IntrospectionTokenRealmTestCase {
+
+    private static final String NAME = "oauth2-introspection-token-realm";
+    private static final String CLIENT_ID = "introspection-client";
+    private static final String CLIENT_SECRET = "introspection-test-secret";
+    private static final String PRINCIPAL = "introspected-user@wildfly.org";
+    private static final String TOKEN = "opaque-access-token";
+    private static final String CLAIMS = "\"username\":\"" + PRINCIPAL + "\",\"groups\":[\"userA\"]";
+    private static final String ACTIVE_RESPONSE = "{\"active\":true," + CLAIMS + "}";
+    private static final Endpoint ENDPOINT = new Endpoint();
+
+    @Deployment(name = NAME)
+    public static WebArchive deployment() {
+        return SignedJwtTokenRealmTestCase.deployment(NAME);
+    }
+
+    @Before
+    public void prepareEndpoint() {
+        ENDPOINT.response = ACTIVE_RESPONSE;
+        ENDPOINT.requests.clear();
+    }
+
+    @After
+    public void resetEndpoint() {
+        ENDPOINT.response = ACTIVE_RESPONSE;
+        ENDPOINT.requests.clear();
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testIntrospectionRequest(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(TOKEN, 1);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testOpaqueTokenFormEncoding(@ArquillianResource URL deploymentUrl) throws Exception {
+        // These are legal Bearer token characters, but must be escaped in a form body.
+        String token = "opaque+access/token==";
+        assertActive(deploymentUrl, token);
+        assertRequest(token, 1);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testInactiveToken(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(TOKEN, 1);
+
+        ENDPOINT.response = "{\"active\":false," + CLAIMS + "}";
+        makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_UNAUTHORIZED);
+        assertRequest(TOKEN, 2);
+    }
+
+    @Test
+    @OperateOnDeployment(NAME)
+    public void testMissingActive(@ArquillianResource URL deploymentUrl) throws Exception {
+        assertActive(deploymentUrl, TOKEN);
+        assertRequest(TOKEN, 1);
+
+        ENDPOINT.response = "{" + CLAIMS + "}";
+        makeCallWithTokenAuthn(SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), TOKEN, SC_UNAUTHORIZED);
+        assertRequest(TOKEN, 2);
+    }
+
+    private static void assertActive(URL deploymentUrl, String token) throws Exception {
+        assertEquals(PRINCIPAL, makeCallWithTokenAuthn(
+                SignedJwtTokenRealmTestCase.principalUrl(deploymentUrl), token, SC_OK));
+    }
+
+    private static void assertRequest(String token, int count) {
+        assertEquals("Each bearer authentication must contact the introspection endpoint once", count, ENDPOINT.requests.size());
+        RecordedRequest request = ENDPOINT.requests.get(count - 1);
+        assertEquals("POST", request.method);
+        assertEquals("/introspect", request.uri);
+        assertEquals("Basic " + Base64.getEncoder().encodeToString(
+                (CLIENT_ID + ":" + CLIENT_SECRET).getBytes(StandardCharsets.UTF_8)), request.authorization);
+        assertEquals("application/x-www-form-urlencoded", request.contentType);
+
+        Map<String, List<String>> parameters = new HashMap<>();
+        for (String parameter : request.body.split("&")) {
+            String[] pair = parameter.split("=", 2);
+            assertEquals("Each form parameter must have a value", 2, pair.length);
+            String name = URLDecoder.decode(pair[0], StandardCharsets.UTF_8);
+            String value = URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
+            parameters.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+        }
+        assertEquals(Map.of("token", List.of(token), "token_type_hint", List.of("access_token")), parameters);
+    }
+
+    static class EndpointSetupTask implements ServerSetupTask {
+        @Override
+        public void setup(ManagementClient managementClient, String containerId) throws Exception {
+            try {
+                ENDPOINT.start(CoreUtils.stripSquareBrackets(managementClient.getMgmtAddress()));
+            } catch (Exception | Error e) {
+                ENDPOINT.stop();
+                throw e;
+            }
+        }
+
+        @Override
+        public void tearDown(ManagementClient managementClient, String containerId) {
+            ENDPOINT.stop();
+        }
+    }
+
+    static class ElytronSetupTask extends AbstractElytronSetupTask {
+        @Override
+        protected ConfigurableElement[] getConfigurableElements() {
+            List<ConfigurableElement> elements = new ArrayList<>();
+            elements.add(TokenRealm.builder(NAME)
+                    .withOauth2Introspection(TokenRealm.oauth2IntrospectionBuilder()
+                            .withClientId(CLIENT_ID).withClientSecret(CLIENT_SECRET)
+                            .withIntrospectionUrl(ENDPOINT.url()).build())
+                    .build());
+            SignedJwtTokenRealmTestCase.addHttpAuthentication(elements, NAME);
+            return elements.toArray(new ConfigurableElement[0]);
+        }
+    }
+
+    private static final class RecordedRequest {
+        private final String method;
+        private final String uri;
+        private final String authorization;
+        private final String contentType;
+        private final String body;
+
+        private RecordedRequest(String method, String uri, String authorization, String contentType, String body) {
+            this.method = method;
+            this.uri = uri;
+            this.authorization = authorization;
+            this.contentType = contentType;
+            this.body = body;
+        }
+    }
+
+    private static final class Endpoint {
+        private final List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
+        private volatile String response = ACTIVE_RESPONSE;
+        private HttpServer server;
+        private ExecutorService executor;
+        private String host;
+
+        private void start(String host) throws Exception {
+            this.host = host;
+            executor = Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, NAME + "-endpoint");
+                thread.setDaemon(true);
+                return thread;
+            });
+            server = HttpServer.create(new InetSocketAddress(InetAddress.getByName(host), 0), 0);
+            server.createContext("/introspect", exchange -> {
+                try {
+                    requests.add(new RecordedRequest(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
+                            exchange.getRequestHeaders().getFirst("Authorization"),
+                            exchange.getRequestHeaders().getFirst("Content-Type"),
+                            new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                    byte[] body = response.getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(SC_OK, body.length);
+                    exchange.getResponseBody().write(body);
+                } finally {
+                    exchange.close();
+                }
+            });
+            server.setExecutor(executor);
+            server.start();
+        }
+
+        private String url() {
+            return "http://" + NetworkUtils.formatPossibleIpv6Address(host) + ":" + server.getAddress().getPort() + "/introspect";
+        }
+
+        private void stop() {
+            try {
+                if (server != null) {
+                    server.stop(0);
+                }
+            } finally {
+                server = null;
+                if (executor != null) {
+                    executor.shutdownNow();
+                    executor = null;
+                }
+                requests.clear();
+                response = ACTIVE_RESPONSE;
+                host = null;
+            }
+        }
+    }
+}
