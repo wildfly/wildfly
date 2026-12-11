@@ -193,7 +193,7 @@ public class EJB3RemoteServiceAdd extends AbstractBoottimeAddStepHandler {
                     return null;
                 }
             };
-            ServiceInstaller.builder(installer, context.getCapabilityServiceSupport()).requires(ejbClientServicesProvider).build()
+            ServiceInstaller.Builder.of(installer, context.getCapabilityServiceSupport()).requires(ejbClientServicesProvider).build()
                     .install(context);
         }
 

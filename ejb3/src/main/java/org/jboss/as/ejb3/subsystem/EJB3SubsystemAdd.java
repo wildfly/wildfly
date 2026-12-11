@@ -557,7 +557,7 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
                         .install(target);
             }
         };
-        ServiceInstaller.Builder builder = ServiceInstaller.builder(installer, context.getCapabilityServiceSupport());
+        ServiceInstaller.Builder builder = ServiceInstaller.Builder.of(installer, context.getCapabilityServiceSupport());
         builder.requires(ejbClientServicesProvider);
         builder.build().install(context);
     }

@@ -15,6 +15,7 @@ import org.wildfly.clustering.server.provider.ServiceProviderRegistrar;
 import org.wildfly.clustering.server.service.BinaryServiceConfiguration;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
 import org.wildfly.clustering.server.service.FilteredBinaryServiceInstallerProvider;
+import org.wildfly.service.Installer;
 import org.wildfly.service.descriptor.NullaryServiceDescriptor;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
@@ -74,7 +75,10 @@ public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider 
         // add an alias service to a well-known name
         ServiceName aliasServiceName = ServiceName.parse(descriptor.getName());
         ServiceDependency<ServiceProviderRegistrar<Object, GroupMember>> serviceProviderRegistry = configuration.getServiceDependency(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR);
-        installers.add(ServiceInstaller.builder(serviceProviderRegistry).provides(aliasServiceName).build());
+        installers.add(ServiceInstaller.BlockingBuilder.of(serviceProviderRegistry)
+                .provides(aliasServiceName)
+                .startWhen(Installer.StartWhen.AVAILABLE)
+                .build());
         return installers;
     }
 }

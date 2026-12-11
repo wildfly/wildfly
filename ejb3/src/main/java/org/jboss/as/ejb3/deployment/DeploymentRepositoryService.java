@@ -395,6 +395,11 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
                 // unregister the service providers we have registered
                 Map<EJBModuleIdentifier, DeploymentHolder> deployedModules = modules;
 
+                // NOTE: ServiceProviderRegistration.close() is a blocking operation - use CompletableFuture to execute async
+                CompletableFuture<Void> result = new CompletableFuture<>();
+                // count of modules to close
+                AtomicInteger count = new AtomicInteger(modules.size());
+
                 if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                     EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Processing modules");
 
@@ -403,16 +408,31 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
                         EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Processing module %s", moduleId);
 
                     DeploymentHolder holder = deployedModules.get(moduleId);
-                    // the registration will be null if the module was undeployed while the server was suspended
                     ServiceProviderRegistration<EJBModuleIdentifier, GroupMember> registration = holder.registrationReference.getAndSet(null);
-                    if (registration != null) {
-                        if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
+                    // the registration will be null if the module was undeployed while the server was suspended
+                    if (registration == null) {
+                        count.decrementAndGet();
+                    } else {
+                         if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                             EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Closing registration for module %s", moduleId);
-                        registration.close();
+
+                        CompletableFuture.runAsync(() -> registration.close())
+                                .whenComplete((dummyResult, e) -> {
+                                    if (e != null) {
+                                        result.completeExceptionally(e);
+                                    } else {
+                                        if (count.decrementAndGet() == 0) {
+                                            result.complete(null);
+                                            if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
+                                                EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Registrations closed");
+                                        }
+                                    }
+                                });
                     }
                     if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
-                        EjbLogger.DEPLOYMENT_LOGGER.trace("ModuleAvailabilityRegistrarSuspendableActivity: Prepared for suspend - with modules");
+                        EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Prepared for suspend - with modules %s", deployedModules.keySet());
                 }
+                return result;
             }
             if (EjbLogger.DEPLOYMENT_LOGGER.isTraceEnabled())
                 EjbLogger.DEPLOYMENT_LOGGER.trace("ModuleAvailabilityRegistrarSuspendableActivity: Prepared for suspend");
@@ -453,6 +473,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
                 EjbLogger.DEPLOYMENT_LOGGER.tracef("ModuleAvailabilityRegistrarSuspendableActivity: Resuming (suspended = %s): server resume context: isStarting = %s", isSuspended(), context.isStarting());
 
             // resume should always re-register the deployments - whether starting or post-start
+            // NOTE: ServiceProviderRegistrar.register() is a blocking operation - use CompletableFuture to execute async
             CompletableFuture<Void> result = new CompletableFuture<>();
 
             // case: only register if modules deployed
