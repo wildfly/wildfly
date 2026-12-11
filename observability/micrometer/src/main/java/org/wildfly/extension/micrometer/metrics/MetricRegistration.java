@@ -6,8 +6,11 @@
 package org.wildfly.extension.micrometer.metrics;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 
 import io.micrometer.core.instrument.Meter;
 import org.jboss.as.controller.PathAddress;
@@ -17,6 +20,7 @@ public class MetricRegistration {
 
     private final List<Runnable> registrationTasks = new ArrayList<>();
     private final List<RegisteredMetric> metrics = new ArrayList<>();
+    private final Set<PathAddress> visitedResources = new HashSet<>();
     private final WildFlyRegistry registry;
 
     public MetricRegistration(WildFlyRegistry registry) {
@@ -36,18 +40,43 @@ public class MetricRegistration {
     }
 
     public void unregister(PathAddress address) {
-        unregister(metric -> isDescendant(address, metric.metric().getAddress()));
+        unregister(candidate -> isDescendant(address, candidate));
     }
 
-    private void unregister(java.util.function.Predicate<RegisteredMetric> predicate) {
+    private void unregister(Predicate<PathAddress> predicate) {
         synchronized (registry) {
+            visitedResources.removeIf(predicate);
             for (Iterator<RegisteredMetric> iterator = metrics.iterator(); iterator.hasNext();) {
                 RegisteredMetric metric = iterator.next();
-                if (predicate.test(metric)) {
+                if (predicate.test(metric.metric().getAddress())) {
                     registry.remove(metric.id());
                     iterator.remove();
                 }
             }
+        }
+    }
+
+    /**
+     * Records a resource during metric discovery so later add notifications do not revisit it.
+     *
+     * @param address the resource address
+     * @return {@code true} if the resource has not been visited before
+     */
+    boolean visitResource(PathAddress address) {
+        synchronized (registry) {
+            return visitedResources.add(address);
+        }
+    }
+
+    /**
+     * Checks whether metric discovery already visited a resource, including resources without metrics.
+     *
+     * @param address the resource address
+     * @return {@code true} if the resource was visited
+     */
+    public boolean hasVisitedResource(PathAddress address) {
+        synchronized (registry) {
+            return visitedResources.contains(address);
         }
     }
 

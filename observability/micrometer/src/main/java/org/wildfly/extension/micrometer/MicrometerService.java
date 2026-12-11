@@ -70,9 +70,8 @@ public class MicrometerService {
     }
 
     public void start() {
-        registerSystemMetrics();
-        registerModelMetrics();
-        registerJmxMetrics();
+        micrometerCollector = new MicrometerCollector(modelControllerClient, processStateNotifier, micrometerRegistry,
+            micrometerConfig.getSubsystemFilter());
     }
 
     public WildFlyCompositeRegistry getMicrometerRegistry() {
@@ -85,8 +84,18 @@ public class MicrometerService {
         return micrometerCollector.collectResourceMetrics(resource, registration, addressResolver);
     }
 
-    public synchronized MetricRegistration collectRootResourceMetrics(Resource resource,
-                                                                      ImmutableManagementResourceRegistration registration) {
+    /**
+     * Register system and JMX meters, then walk the initial management resource tree.
+     *
+     * @param resource the root management resource to inspect
+     * @param registration the root management resource registration
+     * @return the registration that tracks metrics found in the initial resource tree
+     */
+    public synchronized MetricRegistration beginMetricCollection(Resource resource,
+                                                                 ImmutableManagementResourceRegistration registration) {
+        registerSystemMetrics();
+        registerJmxMetrics();
+
         modelRegistration = registration;
         modelMetrics = micrometerCollector.collectResourceMetrics(resource, registration, Function.identity());
         return modelMetrics;
@@ -98,7 +107,10 @@ public class MicrometerService {
      * @param address the address of the added resource
      */
     public synchronized void resourceAdded(PathAddress address) {
-        if (modelRegistration == null || modelMetrics == null || !micrometerCollector.isExposingMetrics(address)) {
+        if (modelRegistration == null
+                || modelMetrics == null
+                || !micrometerCollector.isExposingMetrics(address)
+                || modelMetrics.hasVisitedResource(address)) {
             return;
         }
         resourceMetricsRetryQueue.add(address);
@@ -199,11 +211,6 @@ public class MicrometerService {
         new ProcessorMetrics().bindTo(micrometerRegistry);
         new JvmThreadMetrics().bindTo(micrometerRegistry);
         new JvmThreadDeadlockMetrics().bindTo(micrometerRegistry);
-    }
-
-    private void registerModelMetrics() {
-        micrometerCollector = new MicrometerCollector(modelControllerClient, processStateNotifier, micrometerRegistry,
-                micrometerConfig.getSubsystemFilter());
     }
 
     private void registerJmxMetrics() {
