@@ -47,6 +47,11 @@ public interface LegacyGroup<A extends Comparable<A>, M extends GroupMember<A>> 
             public boolean isCoordinator() {
                 return membership.getCoordinator().equals(LegacyGroup.this.unwrap().getLocalMember());
             }
+
+            @Override
+            public String toString() {
+                return membership.toString();
+            }
         };
     }
 
