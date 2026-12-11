@@ -107,6 +107,10 @@ fetch public keys for token verification.
 * *host-name-verification-policy*
 +
 A policy that defines how host names should be verified when using remote JSON Web Keys. Allowed values: "ANY", "DEFAULT".
++
+* *allowed-jku-values*
++
+(Preview) A list of strings representing the allowed `jku` (JWK Set URL) values when retrieving a remote JSON Web Key Set using `client-ssl-context`. When validating a token that contains both "kid" and "jku" header parameters, the `jku` value must exactly match one of the values defined here (or in the `wildfly.elytron.jwt.allowed.jku.values.<realm-name>` system property fallback if this attribute is not configured).
 
 For being able to use different key pairs for signing / verification and for easier key rotation you can define key map. This will take the "kid" claim
 from the token and use corresponding public key for verification.
@@ -135,13 +139,43 @@ It is strongly recommended that you use signed JWTs in order to guarantee authen
 
 [NOTE]
 ====
-During JWT validation, if the `jku` header is present in a token, it must exactly match one of the values
-from a configured string of allowed values or token validation will fail. The allowed `jku` values for a `token-realm`
-can be specified as a space separated string using the `wildfly.elytron.jwt.allowed.jku.values.<realm-name>` system
-property.
+The allowed `jku` values check applies when the `jwt` validator uses the `jku` header to retrieve a remote JWK set.
+Remote JWK retrieval requires both `kid` and `jku` header parameters in the token and requires `client-ssl-context`
+to be configured on the `jwt` element; if a token does not include a `kid` header, `jku` is ignored and the validator
+relies on the configured default public key (if any). When remote JWK retrieval is used, the `jku` value must exactly
+match one of the configured allowed values or validation will fail. Wildcards and regular expressions are not supported.
 
-As an example, to set the allowed `jku` values for the `JwtRealm` to `https://somehost.com` and `https://someotherhost.com`,
-we'd need to set the `wildfly.elytron.jwt.allowed.jku.values.JwtRealm` system property to `"https://somehost.com https://someotherhost.com"`.
+In `preview` stability mode, you can configure the allowed `jku` values directly on the `jwt` element of a `token-realm`
+using the `allowed-jku-values` attribute (an optional list of strings that requires at least one value when configured and
+supports management expressions):
+
+```xml
+ <token-realm name="JwtRealm" principal-claim="sub">
+    <jwt issuer="as.example.com"
+         audience="api.example.com"
+         client-ssl-context="user-defined-ssl-context"
+         allowed-jku-values="https://somehost.com https://someotherhost.com"/>
+ </token-realm>
+```
+
+The `allowed-jku-values` attribute is a `preview` level feature, meaning the WildFly server's stability level must be set
+to `preview` or lower to configure it in the management model or Preview XML schema (`urn:wildfly:elytron:preview:19.0`),
+for example by running xref:Different_Flavors_of_WildFly{outfilesuffix}[WildFly Preview] or by using the `--stability=preview`
+parameter when starting standard WildFly. When running at the standard `community` or `default` stability level, this
+subsystem attribute is not available and the JVM system property remains available instead. For more information about
+the stability levels of the WildFly server, please refer to the
+xref:Admin_Guide.adoc#Feature_stability_levels[Feature stability levels] section of the Admin Guide.
+
+When `allowed-jku-values` is configured on the `jwt` element, it takes precedence over the
+`wildfly.elytron.jwt.allowed.jku.values.<realm-name>` system property. If `allowed-jku-values` is not configured,
+WildFly falls back to the `wildfly.elytron.jwt.allowed.jku.values.<realm-name>` system property, where allowed values
+are specified as a space-separated string. If neither source provides allowed values, WildFly logs warning messages
+(`WFLYELY01090` and `ELY01182`) and remote JWK retrieval through `jku` cannot succeed. Tokens validated using locally
+configured keys (`public-key`, `key-store` and `certificate`, or key map), rather than remote JWK retrieval, are unaffected.
+
+As an example, to set the allowed `jku` values for the `JwtRealm` to `https://somehost.com` and `https://someotherhost.com`
+using the system property fallback instead, set `wildfly.elytron.jwt.allowed.jku.values.JwtRealm` to
+`"https://somehost.com https://someotherhost.com"`.
 ====
 
 [[validating-OAuth2-bearer-tokens]]
@@ -231,3 +265,10 @@ You can then configure a token realm as follows:
 ----
 
 For information about principal transformers, see xref:WildFly_Elytron_Security{outfilesuffix}#principal-transformers[Principal Transformers].
+
+.Create a Token Realm with allowed JKU values when validating JWT tokens (Preview)
+
+[source,bash]
+----
+/subsystem=elytron/token-realm=jwt-realm-with-allowed-jku:add(principal-claim=sub, jwt={issuer=["as.example.com"], audience=["api.example.com"], client-ssl-context=default-client-ssl-context, allowed-jku-values=["https://somehost.com", "https://someotherhost.com"]})
+----
