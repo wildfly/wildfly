@@ -4,17 +4,21 @@
  */
 package org.wildfly.extension.micrometer.metrics;
 
+import static org.wildfly.extension.micrometer.MicrometerExtensionLogger.MICROMETER_LOGGER;
+
 import java.util.HashSet;
 import java.util.Set;
 
 import io.micrometer.core.instrument.Meter;
 
-/** Tracks model-metric read failures during one caller-scoped Prometheus scrape. */
+/** Tracks model-metric read failures during one thread-confined Prometheus scrape. */
 public final class MetricScrapeContext implements AutoCloseable {
     private static final ThreadLocal<MetricScrapeContext> CURRENT = new ThreadLocal<>();
 
+    private final Thread owner = Thread.currentThread();
     private final MetricScrapeContext previous;
     private final Set<Meter.Id> deniedMeters = new HashSet<>();
+    private volatile boolean closed;
 
     /** Saves the previous context and activates this one on the current request thread. */
     private MetricScrapeContext() {
@@ -47,20 +51,31 @@ public final class MetricScrapeContext implements AutoCloseable {
      * Returns the meters denied during this scrape.
      *
      * @return an immutable snapshot of denied meter identities
+     * @throws IllegalStateException if called from a different thread
      */
     public Set<Meter.Id> deniedMeters() {
         return Set.copyOf(deniedMeters);
     }
 
-    /** Restores the prior scrape context when this scrape finishes. */
+    /**
+     * Restores the prior scrape context when this scrape finishes.
+     *
+     * @throws IllegalStateException if this context is not the active context
+     * @throws IllegalStateException if called from a different thread
+     */
     @Override
     public void close() {
-        if (CURRENT.get() == this) {
-            if (previous == null) {
-                CURRENT.remove();
-            } else {
-                CURRENT.set(previous);
-            }
+        if (closed) {
+            return;
+        }
+        if (CURRENT.get() != this) {
+            throw MICROMETER_LOGGER.mustCloseScrapeContextsInReverseOrder();
+        }
+        closed = true;
+        if (previous == null) {
+            CURRENT.remove();
+        } else {
+            CURRENT.set(previous);
         }
     }
 }
