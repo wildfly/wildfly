@@ -20,6 +20,8 @@
         <module name="com.fasterxml.jackson.core.jackson-databind"/>
         <module name="org.wildfly.common"/>
         <module name="org.wildfly.security.elytron-jose-jwk"/>
+        <!-- Optional until the selected WildFly Core provides the shared JWKS module. -->
+        <module name="org.wildfly.security.elytron-jose-jwks" optional="true"/>
         <module name="org.wildfly.security.elytron-jose-util"/>
         <module name="org.wildfly.security.elytron-private"/>
         <module name="org.apache.httpcomponents.core"/>

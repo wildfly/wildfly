@@ -35,6 +35,7 @@
         <jbossas.project.dir>${jbossas.ts.dir}/..</jbossas.project.dir>
         <wildfly.dir>${basedir}/target/${wildfly.instance.name}</wildfly.dir>
         <security.properties>${project.basedir}/src/test/resources/reenabled_tlsv1.properties</security.properties>
+        <version.com.squareup.okhttp3.mockwebserver>4.12.0</version.com.squareup.okhttp3.mockwebserver>
         <version.org.mock-server.mockserver>5.6.1</version.org.mock-server.mockserver>
         <version.org.mock-server.mockserver-netty>5.6.1</version.org.mock-server.mockserver-netty>
         <version.org.apache.kerby>2.0.3</version.org.apache.kerby>
@@ -51,6 +52,12 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>mockwebserver</artifactId>
+            <version>${version.com.squareup.okhttp3.mockwebserver}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- jakarta.* -->
         <dependency>
             <groupId>${cdi.api.groupId}</groupId>
