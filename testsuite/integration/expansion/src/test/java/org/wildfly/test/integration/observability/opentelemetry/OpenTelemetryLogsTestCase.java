@@ -55,7 +55,7 @@ public class OpenTelemetryLogsTestCase extends BaseOpenTelemetryTest {
     @Test
     @Order(2)
     public void testFormattedLogMessage() throws Exception {
-        makeRequests(new URL(getDeploymentUrl(DEPLOYMENT_SERVICE1) + "logging/hello"), 1, Response.noContent().build().getStatus());
+        makeRequests(new URL(getDeploymentUrl(DEPLOYMENT_SERVICE1) + "/logging/hello"), 1, Response.noContent().build().getStatus());
 
         otelCollector.assertOpenTelemetryLogs(logEntries ->
                 Assertions.assertTrue(logEntries.stream().anyMatch(entry ->
