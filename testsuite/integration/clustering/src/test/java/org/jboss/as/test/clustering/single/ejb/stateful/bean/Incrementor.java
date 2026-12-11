@@ -4,8 +4,9 @@
  */
 package org.jboss.as.test.clustering.single.ejb.stateful.bean;
 
-public interface Incrementor {
+public interface Incrementor extends AutoCloseable {
     Result<Integer> increment();
 
-    void remove();
+    @Override
+    void close();
 }

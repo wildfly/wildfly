@@ -68,8 +68,7 @@ public class IdleThresholdStatefulSessionBeanPassivationTestCase {
     @Test
     void test(@ArquillianResource ManagementClient managementClient) throws Exception {
         try (EJBDirectory directory = new RemoteEJBDirectory(MODULE_NAME)) {
-            PassivatingIncrementor bean = directory.lookupStateful(PassivatingIncrementorBean.class, PassivatingIncrementor.class);
-            try {
+            try (PassivatingIncrementor bean = directory.lookupStateful(PassivatingIncrementorBean.class, PassivatingIncrementor.class)) {
                 assertThat(bean.getPassivations()).isEmpty();
                 assertThat(bean.getActivations()).isEmpty();
 
@@ -93,8 +92,6 @@ public class IdleThresholdStatefulSessionBeanPassivationTestCase {
                     assertThat(lastPassivation).isBeforeOrEqualTo(lastActivation);
                     assertThat(lastActivation).isAfter(preInvoke).isBefore(postInvoke);
                 }
-            } finally {
-                bean.remove();
             }
         }
     }

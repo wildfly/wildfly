@@ -9,7 +9,6 @@ import java.util.concurrent.CompletionStage;
 import org.wildfly.clustering.cache.CacheEntryCreator;
 import org.wildfly.clustering.cache.CacheEntryRemover;
 import org.wildfly.clustering.ejb.bean.BeanInstance;
-import org.wildfly.clustering.ejb.bean.BeanMetaData;
 
 /**
  * A factory for creating {@link MutableBean} instances from a {@link BeanMetaDataFactory} and a {@link BeanGroupManager}.

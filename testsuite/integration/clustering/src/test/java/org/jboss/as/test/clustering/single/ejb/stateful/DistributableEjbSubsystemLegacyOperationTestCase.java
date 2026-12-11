@@ -64,13 +64,14 @@ public class DistributableEjbSubsystemLegacyOperationTestCase {
     }
 
     private static void validate(EJBDirectory directory, Class<? extends Incrementor> beanClass) throws Exception {
-        Incrementor bean = directory.lookupStateful(beanClass, Incrementor.class);
+        try (Incrementor bean = directory.lookupStateful(beanClass, Incrementor.class)) {
 
-        // invoke on the bean to check that state is maintained using legacy cache support
-        for (int i = 1; i <= 5; i++) {
-            Result<Integer> invResult = bean.increment();
+            // invoke on the bean to check that state is maintained using legacy cache support
+            for (int i = 1; i <= 5; i++) {
+                Result<Integer> invResult = bean.increment();
 
-            assertEquals(i, invResult.getValue().intValue());
+                assertEquals(i, invResult.getValue().intValue());
+            }
         }
     }
 

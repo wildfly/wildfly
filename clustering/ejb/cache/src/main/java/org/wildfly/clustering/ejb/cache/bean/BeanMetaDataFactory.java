@@ -8,7 +8,6 @@ package org.wildfly.clustering.ejb.cache.bean;
 import org.wildfly.clustering.cache.CacheEntryCreator;
 import org.wildfly.clustering.cache.CacheEntryRemover;
 import org.wildfly.clustering.ejb.bean.BeanInstance;
-import org.wildfly.clustering.ejb.bean.BeanMetaData;
 
 /**
  * Factory for creating {@link BeanMetaData} instances.
