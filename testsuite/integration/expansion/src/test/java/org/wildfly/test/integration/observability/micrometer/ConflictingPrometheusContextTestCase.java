@@ -5,6 +5,7 @@
 package org.wildfly.test.integration.observability.micrometer;
 
 import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.SUBSYSTEM;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -90,7 +91,7 @@ public class ConflictingPrometheusContextTestCase {
     @Order(2)
     public void configureConflictingContexts() throws Exception {
         ModelNode addOperation = Operations.createAddOperation(PROMETHEUS_REGISTRY_ADDRESS);
-        addOperation.get("context").set("${no.such.property:/metrics}");
+        addOperation.get("context").set("/metrics");
         addOperation.get("security-enabled").set("false");
 
         ModelNode response = managementClient.getControllerClient().execute(Operation.Factory.create(addOperation));
@@ -98,8 +99,29 @@ public class ConflictingPrometheusContextTestCase {
             .asString().contains("WFLYCTL0436"), response.asString());
     }
 
+    /**
+     * Verifies that a conflicting context write fails without changing the registry model.
+     */
     @Test
     @Order(3)
+    public void rejectConflictingContextWrite() throws Exception {
+        ModelNode addOperation = Operations.createAddOperation(PROMETHEUS_REGISTRY_ADDRESS);
+        addOperation.get("context").set("/prometheus");
+        executeOp(managementClient, addOperation);
+
+        ModelNode writeOperation = Operations.createWriteAttributeOperation(PROMETHEUS_REGISTRY_ADDRESS, "context",
+            new ModelNode("/metrics"));
+        ModelNode response = managementClient.getControllerClient().execute(Operation.Factory.create(writeOperation));
+        assertTrue(response.get(ModelDescriptionConstants.FAILURE_DESCRIPTION).asString().contains("WFLYCTL0436"),
+            response.asString());
+
+        ModelNode readOperation = Operations.createReadAttributeOperation(PROMETHEUS_REGISTRY_ADDRESS, "context");
+        ModelNode readResponse = managementClient.getControllerClient().execute(Operation.Factory.create(readOperation));
+        assertEquals("/prometheus", Operations.readResult(readResponse).asString());
+    }
+
+    @Test
+    @Order(4)
     public void tearDown() throws IOException {
         if (Operations.isSuccessfulOutcome(executeRead(managementClient, PROMETHEUS_REGISTRY_ADDRESS))) {
             executeOp(managementClient, Operations.createRemoveOperation(PROMETHEUS_REGISTRY_ADDRESS));
