@@ -27,13 +27,13 @@ public interface MicrometerExtensionLogger extends BasicLogger {
             MethodHandles.lookup(), MicrometerExtensionLogger.class,
             MicrometerExtensionLogger.class.getPackage().getName());
 
-    @LogMessage(level = INFO)
-    @Message(id = 1, value = "Activating Micrometer Subsystem")
-    void activatingSubsystem();
-
-    @LogMessage(level = INFO) // DEBUG
-    @Message(id = 2, value = "Micrometer Subsystem is processing deployment")
-    void processingDeployment();
+//    @LogMessage(level = INFO)
+//    @Message(id = 1, value = "Activating Micrometer Subsystem")
+//    void activatingSubsystem();
+//
+//    @LogMessage(level = INFO) // DEBUG
+//    @Message(id = 2, value = "Micrometer Subsystem is processing deployment")
+//    void processingDeployment();
 
     @LogMessage(level = DEBUG)
     @Message(id = 3, value = "The deployment does not have Jakarta Contexts and Dependency Injection enabled. Skipping Micrometer integration.")
@@ -58,23 +58,23 @@ public interface MicrometerExtensionLogger extends BasicLogger {
     @Message(id = 8, value = "Failed to initialize metrics from JMX MBeans")
     IllegalArgumentException failedInitializeJMXRegistrar(@Cause IOException e);
 
-    @Message(id = 9, value = "An unsupported metric type was found: %s")
-    IllegalArgumentException unsupportedMetricType(String type);
-
-    @LogMessage(level = INFO)
-    @Message(id = 10, value = "Not activating Micrometer Subsystem")
-    void notActivatingSubsystem();
-
-    @LogMessage(level = WARN)
-    @Message(id = 11, value = "Micrometer has been enabled, but no endpoint has been configured. A No-op metrics registry has been configured.")
-    void noOpRegistryChosen();
+//    @Message(id = 9, value = "An unsupported metric type was found: %s")
+//    IllegalArgumentException unsupportedMetricType(String type);
+//
+//    @LogMessage(level = INFO)
+//    @Message(id = 10, value = "Not activating Micrometer Subsystem")
+//    void notActivatingSubsystem();
+//
+//    @LogMessage(level = WARN)
+//    @Message(id = 11, value = "Micrometer has been enabled, but no endpoint has been configured. A No-op metrics registry has been configured.")
+//    void noOpRegistryChosen();
 
     @LogMessage(level = INFO)
     @Message(id = 12, value = "Additional metrics systems discovered while configuring Micrometer: %s. Please refer to the documentation for more information.")
     void multipleMetricsSystemsEnabled(String others);
 
-    @Message(id = 13, value = "There was an error registering the metric '%s'")
-    IllegalArgumentException errorRegisteringMetric(String name);
+//    @Message(id = 13, value = "There was an error registering the metric '%s'")
+//    IllegalArgumentException errorRegisteringMetric(String name);
 
     @Message(id = 14, value = "Prometheus is not supported on domain mode servers")
     OperationFailedException prometheusNotSupportedOnHostControllers();
