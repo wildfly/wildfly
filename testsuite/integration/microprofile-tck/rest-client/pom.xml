@@ -88,6 +88,13 @@
 
         <!-- Expose timeout property to be configurable from CLI because of environment issues -->
         <org.eclipse.microprofile.rest.client.tck.timeoutCushion>90000</org.eclipse.microprofile.rest.client.tck.timeoutCushion>
+        <!--
+            The timeout tests require a connection that hangs rather than fails fast. 192.0.2.1 is TEST-NET-1
+            (RFC 5737), reserved for documentation and never routed, so the connection attempt is dropped. Do not
+            replace this with a resolvable host name; a host that refuses the connection or fails to resolve returns
+            before the timeout elapses.
+        -->
+        <org.eclipse.microprofile.rest.client.tck.unusedURL>http://192.0.2.1:1234/null</org.eclipse.microprofile.rest.client.tck.unusedURL>
         <ts.microprofile-tck-glow.expected-discovery>[cdi, ee-integration, jaxrs, jsonb, jsonp, microprofile-config, microprofile-rest-client, servlet]==>ee-core-profile-server,jaxrs,microprofile-rest-client</ts.microprofile-tck-glow.expected-discovery>
     </properties>
     <dependencies>

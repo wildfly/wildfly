@@ -24,10 +24,10 @@ import org.jboss.as.controller.PathElement;
 import org.jboss.as.controller.capability.CapabilityServiceSupport;
 import org.jboss.as.ee.structure.DeploymentType;
 import org.jboss.as.ee.structure.DeploymentTypeMarker;
+import org.jboss.as.jaxrs.AttributeConfiguration;
 import org.jboss.as.jaxrs.DeploymentRestResourcesDefintion;
 import org.jboss.as.jaxrs.Jackson2Annotations;
 import org.jboss.as.jaxrs.JaxrsExtension;
-import org.jboss.as.jaxrs.JaxrsServerConfig;
 import org.jboss.as.server.deployment.Attachments;
 import org.jboss.as.server.deployment.DeploymentPhaseContext;
 import org.jboss.as.server.deployment.DeploymentResourceSupport;
@@ -60,9 +60,9 @@ public class JaxrsIntegrationProcessor implements DeploymentUnitProcessor {
     private static final String JAX_RS_SERVLET_NAME = "jakarta.ws.rs.core.Application";
     private static final String SERVLET_INIT_PARAM = "jakarta.ws.rs.Application";
 
-    private final JaxrsServerConfig contextConfiguration;
+    private final AttributeConfiguration contextConfiguration;
 
-    public JaxrsIntegrationProcessor(final JaxrsServerConfig contextConfiguration) {
+    public JaxrsIntegrationProcessor(final AttributeConfiguration contextConfiguration) {
         this.contextConfiguration = contextConfiguration;
     }
 
@@ -83,7 +83,7 @@ public class JaxrsIntegrationProcessor implements DeploymentUnitProcessor {
         final JBossWebMetaData webdata = warMetaData.getMergedJBossWebMetaData();
 
         // Add the context parameters
-        contextConfiguration.getContextParameters().forEach((key, value) -> setContextParameter(webdata, key, value));
+        contextConfiguration.getDefinedValues().forEach((key, value) -> setContextParameter(webdata, key, value));
 
         final ResteasyDeploymentData resteasy = deploymentUnit.getAttachment(JaxrsAttachments.RESTEASY_DEPLOYMENT_DATA);
 
@@ -95,7 +95,7 @@ public class JaxrsIntegrationProcessor implements DeploymentUnitProcessor {
         if (module != null) {
             final CapabilityServiceSupport support = deploymentUnit.getAttachment(Attachments.CAPABILITY_SERVICE_SUPPORT);
             final WildFlyConfigurationFactory configurationFactory = WildFlyConfigurationFactory.getInstance();
-            configurationFactory.register(module.getClassLoader(), useMicroProfileConfig(module, support));
+            configurationFactory.register(module.getClassLoader(), useMicroProfileConfig(module, support), contextConfiguration.getValues());
         }
 
         final List<ParamValueMetaData> params = webdata.getContextParams();
@@ -388,14 +388,17 @@ public class JaxrsIntegrationProcessor implements DeploymentUnitProcessor {
 
 
     public static void setContextParameter(JBossWebMetaData webdata, String name, String value) {
-        ParamValueMetaData param = new ParamValueMetaData();
-        param.setParamName(name);
-        param.setParamValue(value);
         List<ParamValueMetaData> params = webdata.getContextParams();
         if (params == null) {
             params = new ArrayList<>();
             webdata.setContextParams(params);
+        } else if (params.stream().anyMatch(data -> name.equals(data.getParamName()))) {
+            // The deployment already defines this context parameter, so it wins
+            return;
         }
+        final ParamValueMetaData param = new ParamValueMetaData();
+        param.setParamName(name);
+        param.setParamValue(value);
         params.add(param);
     }
 
