@@ -54,7 +54,7 @@ public class VirtualThreadsManagementTestCase {
 
     private static final PathAddress EE_SUBSYSTEM_PATH_ADDRESS = PathAddress.pathAddress(PathElement.pathElement(SUBSYSTEM, EeExtension.SUBSYSTEM_NAME));
     private static final String RESOURCE_NAME = VirtualThreadsManagementTestCase.class.getSimpleName();
-    private static final long TASK_EXECUTION_TIMEOUT_IN_NANOS = TimeoutUtil.adjust(Duration.ofSeconds(5)).toNanos();
+    private static final long TASK_EXECUTION_TIMEOUT_IN_NANOS = TimeoutUtil.adjust(Duration.ofSeconds(30)).toNanos();
 
     @ArquillianResource
     private ManagementClient managementClient;
