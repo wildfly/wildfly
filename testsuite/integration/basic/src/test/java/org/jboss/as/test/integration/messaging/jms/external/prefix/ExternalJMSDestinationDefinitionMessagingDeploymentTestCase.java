@@ -63,7 +63,6 @@ public class ExternalJMSDestinationDefinitionMessagingDeploymentTestCase {
 
     public static final String QUEUE_NAME = "myExternalQueue";
     public static final String TOPIC_NAME = "myExternalTopic";
-    private static Set<String> initialQueues = null;
 
     static class SetupTask implements ServerSetupTask {
 
@@ -223,9 +222,6 @@ public class ExternalJMSDestinationDefinitionMessagingDeploymentTestCase {
 
     @Before
     public void setUp() throws IOException {
-        if (initialQueues == null) {
-            initialQueues = listRuntimeQueues(managementClient);
-        }
         deployer.deploy("external-queues");
     }
 
@@ -245,6 +241,10 @@ public class ExternalJMSDestinationDefinitionMessagingDeploymentTestCase {
     @Test
     public void testSendMessage() throws Exception {
         sendAndReceiveMessage(true);
+        JMSOperations ops = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+        if (!ops.isRemoteBroker()) {
+            TopicSubscription.awaitConsumer(managementClient, ops, TOPIC_NAME);
+        }
         sendAndReceiveMessage(false);
         checkRuntimeQueue();
     }
@@ -252,11 +252,17 @@ public class ExternalJMSDestinationDefinitionMessagingDeploymentTestCase {
     private void sendAndReceiveMessage(boolean sendToQueue) throws Exception {
         String destination = sendToQueue ? "queue" : "topic";
         String text = UUID.randomUUID().toString();
+        String expectedReply = sendToQueue ? text : "topic:" + text;
         String serverUrl = managementClient.getWebUri().toURL().toString() + "/test/";
         URL servletUrl = new URL(serverUrl + "ClientMessagingDeploymentTestCase?destination=" + destination + "&text=" + text);
+        JMSOperations ops = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+        if (!sendToQueue && ops.isRemoteBroker()) {
+            TopicSubscription.awaitRemoteReply(servletUrl.toExternalForm(), expectedReply);
+            return;
+        }
         String reply = HttpRequest.get(servletUrl.toExternalForm(), TimeoutUtil.adjust(10), TimeUnit.SECONDS);
         assertNotNull(reply);
-        assertEquals(text, reply);
+        assertEquals(expectedReply, reply);
     }
 
     private void checkRuntimeQueue() throws IOException {
@@ -267,10 +273,8 @@ public class ExternalJMSDestinationDefinitionMessagingDeploymentTestCase {
             List<ModelNode> runtimeQueues = Operations.readResult(managementClient.getControllerClient().execute(op)).asList();
             Set<String> queues = runtimeQueues.stream().map(ModelNode::asString).collect(Collectors.toSet());
             Assert.assertTrue("We should have myExternalQueue queue in " + queues, queues.contains("myExternalQueue"));
-            queues.removeAll(initialQueues);
-            queues.remove("myExternalQueue");
-            Assert.assertEquals("Too many queues in " + queues, 1, queues.size());
-            String topicId = queues.iterator().next();
+            String topicId = TopicSubscription.findConsumerQueue(managementClient, ops, "myExternalTopic");
+            assertNotNull("No active subscription queue for myExternalTopic in " + queues, topicId);
             checkRuntimeQueue(ops, "myExternalQueue", "ANYCAST", "myExternalQueue");
             checkRuntimeQueue(ops, topicId, "MULTICAST", "myExternalTopic");
         }
