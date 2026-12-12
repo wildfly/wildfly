@@ -12,7 +12,7 @@ import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
 import org.wildfly.clustering.function.Supplier;
 import org.wildfly.clustering.server.local.LocalGroup;
 import org.wildfly.clustering.server.local.LocalGroupMember;
-import org.wildfly.clustering.server.local.registry.LocalRegistry;
+import org.wildfly.clustering.server.local.registry.DefaultLocalRegistry;
 import org.wildfly.clustering.server.registry.Registry;
 import org.wildfly.clustering.server.registry.RegistryFactory;
 import org.wildfly.clustering.server.service.BinaryServiceConfiguration;
@@ -31,7 +31,7 @@ public class LocalRegistryFactoryServiceInstallerFactory<K, V> extends AbstractR
         RegistryFactory<LocalGroupMember, K, V> factory = RegistryFactory.singleton(new BiFunction<>() {
             @Override
             public Registry<LocalGroupMember, K, V> apply(Map.Entry<K, V> entry, Runnable closeTask) {
-                return LocalRegistry.of(group.get(), entry, closeTask);
+                return new DefaultLocalRegistry<>(group.get(), entry, closeTask);
             }
         });
         return ServiceInstaller.BlockingBuilder.of(Supplier.of(factory))
