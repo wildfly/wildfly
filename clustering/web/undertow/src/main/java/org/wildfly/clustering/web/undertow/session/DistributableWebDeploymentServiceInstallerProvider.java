@@ -6,7 +6,6 @@
 package org.wildfly.clustering.web.undertow.session;
 
 import java.util.ArrayList;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,6 +13,8 @@ import java.util.OptionalInt;
 import java.util.ServiceLoader;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import jakarta.servlet.ServletContext;
 
@@ -167,15 +168,8 @@ public class DistributableWebDeploymentServiceInstallerProvider implements WebDe
             DeploymentUnit unit = configuration.getDeploymentUnit();
             Module module = unit.getAttachment(Attachments.MODULE);
             this.marshaller = managementConfiguration.getMarshallerFactory().apply(configuration.getDeploymentUnit());
-            List<Immutability> loadedImmutabilities = new LinkedList<>();
-            for (Immutability loadedImmutability : module.loadService(Immutability.class)) {
-                loadedImmutabilities.add(loadedImmutability);
-            }
-            this.immutability = Immutability.composite(List.of(
-                    Immutability.getDefault(),
-                    Immutability.classes(List.of(AuthenticatedSession.class, SavedRequest.class, CachedIdentity.class, IdentityContainer.class)),
-                    Immutability.composite(loadedImmutabilities),
-                    immutability));
+            List<Immutability> immutabilities = List.of(Immutability.classes(List.of(AuthenticatedSession.class, SavedRequest.class, CachedIdentity.class, IdentityContainer.class)), immutability);
+            this.immutability = Immutability.compose(Stream.concat(immutabilities.stream(), module.loadService(Immutability.class).stream().map(ServiceLoader.Provider::get)).collect(Collectors.toUnmodifiableList()));
             this.attributePersistenceStrategy = managementConfiguration.getAttributePersistenceStrategy();
         }
 
