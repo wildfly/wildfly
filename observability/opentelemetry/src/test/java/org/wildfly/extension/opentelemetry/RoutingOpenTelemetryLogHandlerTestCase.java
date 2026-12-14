@@ -26,7 +26,6 @@ import io.opentelemetry.sdk.logs.export.LogRecordExporter;
 import io.opentelemetry.sdk.logs.export.SimpleLogRecordProcessor;
 import io.opentelemetry.sdk.resources.Resource;
 import org.junit.Test;
-import org.wildfly.extension.opentelemetry.service.RoutingOpenTelemetryLogHandler;
 
 /** Unit tests for class-loader-aware OpenTelemetry log routing. */
 public class RoutingOpenTelemetryLogHandlerTestCase {

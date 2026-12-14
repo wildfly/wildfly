@@ -2,7 +2,7 @@
  * Copyright The WildFly Authors
  * SPDX-License-Identifier: Apache-2.0
  */
-package org.wildfly.extension.opentelemetry.service;
+package org.wildfly.extension.opentelemetry;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,10 +11,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.logs.LoggerProvider;
 import io.opentelemetry.api.metrics.MeterProvider;
+import io.opentelemetry.api.trace.SpanBuilder;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerBuilder;
 import io.opentelemetry.api.trace.TracerProvider;
-import io.opentelemetry.api.trace.SpanBuilder;
 import io.opentelemetry.context.propagation.ContextPropagators;
 
 /** Routes global OpenTelemetry lookups and cached tracers to their deployment registrations. */

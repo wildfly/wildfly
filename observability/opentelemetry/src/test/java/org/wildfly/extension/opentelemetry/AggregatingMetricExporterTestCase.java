@@ -24,7 +24,6 @@ import io.opentelemetry.sdk.metrics.data.AggregationTemporality;
 import io.opentelemetry.sdk.metrics.data.MetricData;
 import io.opentelemetry.sdk.metrics.export.MetricExporter;
 import org.junit.Test;
-import org.wildfly.extension.opentelemetry.exporters.AggregatingMetricExporter;
 
 /**
  * Unit tests for {@link AggregatingMetricExporter}.

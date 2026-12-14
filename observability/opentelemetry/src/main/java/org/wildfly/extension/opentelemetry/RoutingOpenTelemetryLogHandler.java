@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-package org.wildfly.extension.opentelemetry.service;
+package org.wildfly.extension.opentelemetry;
 
 import java.util.Map;
 import java.util.Set;

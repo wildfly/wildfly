@@ -29,8 +29,8 @@ import io.opentelemetry.sdk.trace.samplers.Sampler;
 import org.jboss.as.controller.capability.CapabilityServiceSupport;
 import org.jboss.as.ee.structure.DeploymentType;
 import org.jboss.as.ee.structure.DeploymentTypeMarker;
-import org.jboss.as.server.deployment.Attachments;
 import org.jboss.as.server.deployment.AttachmentKey;
+import org.jboss.as.server.deployment.Attachments;
 import org.jboss.as.server.deployment.DeploymentPhaseContext;
 import org.jboss.as.server.deployment.DeploymentUnit;
 import org.jboss.as.server.deployment.DeploymentUnitProcessingException;
@@ -39,8 +39,6 @@ import org.jboss.as.weld.WeldCapability;
 import org.wildfly.extension.opentelemetry.DeploymentTelemetryConfig.Signal;
 import org.wildfly.extension.opentelemetry.api.DeploymentOpenTelemetry;
 import org.wildfly.extension.opentelemetry.api.OpenTelemetryCdiExtension;
-import org.wildfly.extension.opentelemetry.exporters.AggregatingMetricExporter;
-import org.wildfly.extension.opentelemetry.service.OpenTelemetryService;
 
 /**
  * Creates deployment-scoped OpenTelemetry providers and releases them when the deployment stops.

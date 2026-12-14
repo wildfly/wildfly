@@ -57,9 +57,6 @@ import io.opentelemetry.sdk.trace.SpanProcessor;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
 import org.junit.Test;
 import org.wildfly.extension.opentelemetry.api.WildFlyOpenTelemetryConfig;
-import org.wildfly.extension.opentelemetry.exporters.AggregatingMetricExporter;
-import org.wildfly.extension.opentelemetry.service.OpenTelemetryService;
-import org.wildfly.extension.opentelemetry.service.RoutingOpenTelemetry;
 
 /**
  * Regression tests for deployment-specific OpenTelemetry providers and lifecycle handling.
