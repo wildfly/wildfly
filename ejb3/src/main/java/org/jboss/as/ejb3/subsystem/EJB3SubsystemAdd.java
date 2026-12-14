@@ -128,8 +128,6 @@ import org.jboss.as.ejb3.security.ApplicationSecurityDomainConfig;
 import org.jboss.as.ejb3.suspend.EJBSuspendHandlerService;
 import org.jboss.as.server.AbstractDeploymentChainStep;
 import org.jboss.as.server.DeploymentProcessorTarget;
-import org.jboss.as.server.ServerEnvironment;
-import org.jboss.as.server.ServerEnvironmentService;
 import org.jboss.as.server.deployment.Phase;
 import org.jboss.as.server.deployment.jbossallxml.JBossAllXmlParserRegisteringProcessor;
 import org.jboss.as.server.suspend.SuspendController;
@@ -576,8 +574,7 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
         // add in the local discovery provider
         final RequirementServiceBuilder<?> localDiscoveryProviderBuilder = serviceTarget.addService();
         final Consumer<DiscoveryProvider> discoveryProviderConsumer = localDiscoveryProviderBuilder.provides(LocalEJBDiscoveryProviderService.SERVICE_NAME);
-        final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrarSupplier = localDiscoveryProviderBuilder.requires(DeploymentRepositoryService.SERVICE_NAME);
-        final Supplier<ServerEnvironment> serverEnvironmentSupplier = localDiscoveryProviderBuilder.requires(ServerEnvironmentService.SERVICE_NAME);
+        final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrar = localDiscoveryProviderBuilder.requires(DeploymentRepositoryService.SERVICE_NAME);
         // if the "remote" resource is present, pass in references to the client mappings registries installed there
         List<Supplier<Group<GroupMember>>> groupProviders = List.of();
         if (ejbSubsystemResource.hasChild(EJB3SubsystemModel.REMOTE_SERVICE_PATH)) {
@@ -591,7 +588,7 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
                 groupProviders.add(groupProvider);
             }
         }
-        final LocalEJBDiscoveryProviderService localDiscoveryProviderService = new LocalEJBDiscoveryProviderService(discoveryProviderConsumer, serverEnvironmentSupplier, moduleAvailabilityRegistrarSupplier, groupProviders);
+        final LocalEJBDiscoveryProviderService localDiscoveryProviderService = new LocalEJBDiscoveryProviderService(discoveryProviderConsumer, moduleAvailabilityRegistrar, groupProviders);
         localDiscoveryProviderBuilder.setInstance(localDiscoveryProviderService);
         localDiscoveryProviderBuilder.setInitialMode(ServiceController.Mode.ON_DEMAND);
         localDiscoveryProviderBuilder.install();

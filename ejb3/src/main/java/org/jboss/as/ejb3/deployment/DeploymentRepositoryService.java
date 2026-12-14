@@ -54,7 +54,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
     // read once, written once (MSC threads)
     private Registration globalServiceProviderRegistration;
     // concurrent accesses from add/remove and providersChanged(), no need for lock on copy
-    private final List<ModuleAvailabilityRegistrarListener> listeners = new CopyOnWriteArrayList<ModuleAvailabilityRegistrarListener>();
+    private final List<ModuleAvailabilityRegistrarListener> listeners = new CopyOnWriteArrayList<>();
 
     /**
      * All deployed modules. This is a copy on write map that is updated infrequently and read often.
@@ -277,9 +277,7 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
 
     @Override
     public void addListener(final ModuleAvailabilityRegistrarListener listener) {
-        synchronized (this) {
-            listeners.add(listener);
-        }
+        listeners.add(listener);
         listener.listenerAdded(this);
     }
 
