@@ -34,5 +34,5 @@ public interface EjbClientServicesProvider {
      * @param name the name of the installed service
      * @return an installer of a service that provides a registry of EJB module providers.
      */
-    ServiceInstaller getModuleProviderRegistrarServiceInstaller(ServiceName name);
+    Iterable<ServiceInstaller> getModuleProviderRegistrarServiceInstallers(ServiceName name);
 }
