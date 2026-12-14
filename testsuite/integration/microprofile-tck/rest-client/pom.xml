@@ -592,9 +592,15 @@
                         <!--
                             1) -Dts.include.servlet.4=true is needed due to https://github.com/eclipse/microprofile-rest-client/issues/346
                             2) The TCK deployments include javax.servlet stuff for integration with Jetty. Don't transform.
+                            3) ${jvm.args.ip} gives the container the address family preference the surefire JVM gets
+                               from ${jvm.args.ip.client}. AbstractSslTest starts a Jetty HTTPS server on 8948 from
+                               the @Deployment method, so it binds in the surefire JVM, and the tests reach it by
+                               name from inside the container. Without this the two resolve localhost differently
+                               under -Dipv6. Do not move this to the parent pom; it changes name resolution without
+                               changing what the container binds, which breaks in-server lookups in the other TCKs.
                         -->
-                        <microprofile.jvm.args>${microprofile.jvm.args} -Dts.include.servlet.4=true -Dorg.eclipse.microprofile.rest.client.tck.timeoutCushion=${org.eclipse.microprofile.rest.client.tck.timeoutCushion} -Dorg.wildfly.unsupported.skip.jakarta.transformer=true</microprofile.jvm.args>
-                        <test.url>http://localhost:8080</test.url>
+                        <microprofile.jvm.args>${microprofile.jvm.args} -Dts.include.servlet.4=true -Dorg.eclipse.microprofile.rest.client.tck.timeoutCushion=${org.eclipse.microprofile.rest.client.tck.timeoutCushion} -Dorg.wildfly.unsupported.skip.jakarta.transformer=true ${jvm.args.ip}</microprofile.jvm.args>
+                        <test.url>http://${node0.escaped}:8080</test.url>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
