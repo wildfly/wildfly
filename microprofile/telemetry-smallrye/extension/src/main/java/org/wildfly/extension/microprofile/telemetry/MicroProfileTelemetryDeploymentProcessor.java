@@ -34,7 +34,6 @@ import org.jboss.as.weld.WeldCapability;
 import org.jboss.modules.Module;
 import org.wildfly.extension.opentelemetry.DeploymentTelemetryConfig;
 import org.wildfly.extension.opentelemetry.DeploymentTelemetryConfig.Signal;
-import org.wildfly.extension.opentelemetry.OpenTelemetryDeploymentProcessor;
 import org.wildfly.extension.opentelemetry.api.WildFlyOpenTelemetryConfig;
 
 /** Resolves deployment-visible MicroProfile Telemetry configuration for the OpenTelemetry deployment processor. */
