@@ -599,8 +599,14 @@
                         <!--
                             1) -Dts.include.servlet.4=true is needed due to https://github.com/eclipse/microprofile-rest-client/issues/346
                             2) The TCK deployments include javax.servlet stuff for integration with Jetty. Don't transform.
+                            3) ${jvm.args.ip} gives the container the address family preference the surefire JVM gets
+                               from ${jvm.args.ip.client}. AbstractSslTest starts a Jetty HTTPS server on 8948 from
+                               the @Deployment method, so it binds in the surefire JVM, and the tests reach it by
+                               name from inside the container. Without this the two resolve localhost differently
+                               under -Dipv6. Do not move this to the parent pom; it changes name resolution without
+                               changing what the container binds, which breaks in-server lookups in the other TCKs.
                         -->
-                        <microprofile.jvm.args>${microprofile.jvm.args} -Dts.include.servlet.4=true -Dorg.eclipse.microprofile.rest.client.tck.timeoutCushion=${org.eclipse.microprofile.rest.client.tck.timeoutCushion} -Dorg.wildfly.unsupported.skip.jakarta.transformer=true</microprofile.jvm.args>
+                        <microprofile.jvm.args>${microprofile.jvm.args} -Dts.include.servlet.4=true -Dorg.eclipse.microprofile.rest.client.tck.timeoutCushion=${org.eclipse.microprofile.rest.client.tck.timeoutCushion} -Dorg.wildfly.unsupported.skip.jakarta.transformer=true ${jvm.args.ip}</microprofile.jvm.args>
                         <test.url>http://localhost:8080</test.url>
                     </systemPropertyVariables>
                 </configuration>
@@ -608,6 +614,24 @@
         </plugins>
     </build>
     <profiles>
+
+        <profile>
+            <id>rest-client.ipv6</id>
+            <activation>
+                <property>
+                    <name>ipv6</name>
+                </property>
+            </activation>
+            <properties>
+                <!--
+                    TEST-NET-1 has no IPv6 equivalent, and the container prefers IPv6 here, so a connection to an
+                    IPv4 literal can be refused outright instead of dropped, which returns before the timeout
+                    elapses. 2001:db8::/32 is the documentation prefix (RFC 3849) and is never routed, so it
+                    blackholes the same way TEST-NET-1 does on IPv4.
+                -->
+                <org.eclipse.microprofile.rest.client.tck.unusedURL>http://[2001:db8::1]:1234/null</org.eclipse.microprofile.rest.client.tck.unusedURL>
+            </properties>
+        </profile>
 
         <profile>
             <id>latest-ee-full-server-tests</id>
