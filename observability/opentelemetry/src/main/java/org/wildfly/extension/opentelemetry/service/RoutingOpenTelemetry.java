@@ -121,18 +121,18 @@ public final class RoutingOpenTelemetry implements OpenTelemetry {
                         String selectedVersion = version;
                         String selectedSchemaUrl = schemaUrl;
                         return new Tracer() {
-                            private volatile OpenTelemetry selectedDelegate;
-                            private volatile Tracer delegateTracer;
+                            private volatile DelegateTracer selected;
 
                             /** {@inheritDoc} */
                             @Override
                             public SpanBuilder spanBuilder(String spanName) {
                                 OpenTelemetry delegate = current(classLoader);
-                                Tracer tracer = delegateTracer;
-                                if (selectedDelegate != delegate) {
+                                DelegateTracer selection = selected;
+                                if (selection == null || selection.delegate != delegate) {
                                     synchronized (this) {
                                         delegate = current(classLoader);
-                                        if (selectedDelegate != delegate) {
+                                        selection = selected;
+                                        if (selection == null || selection.delegate != delegate) {
                                             TracerBuilder delegateBuilder = delegate.getTracerProvider()
                                                     .tracerBuilder(instrumentationScopeName);
                                             if (selectedVersion != null) {
@@ -141,15 +141,12 @@ public final class RoutingOpenTelemetry implements OpenTelemetry {
                                             if (selectedSchemaUrl != null) {
                                                 delegateBuilder.setSchemaUrl(selectedSchemaUrl);
                                             }
-                                            tracer = delegateBuilder.build();
-                                            delegateTracer = tracer;
-                                            selectedDelegate = delegate;
-                                        } else {
-                                            tracer = delegateTracer;
+                                            selection = new DelegateTracer(delegate, delegateBuilder.build());
+                                            selected = selection;
                                         }
                                     }
                                 }
-                                return tracer.spanBuilder(spanName);
+                                return selection.tracer.spanBuilder(spanName);
                             }
                         };
                     }
@@ -173,15 +170,20 @@ public final class RoutingOpenTelemetry implements OpenTelemetry {
         return current().getPropagators();
     }
 
-    /** Holds a deployment delegate and the lifecycle that owns its registration. */
-    private static final class Registration {
-        private final OpenTelemetry openTelemetry;
-        private final Object owner;
+    /** Keeps a cached tracer paired with the delegate that created it across routing updates. */
+    private static final class DelegateTracer {
+        private final OpenTelemetry delegate;
+        private final Tracer tracer;
 
-        /** Creates a routing registration. */
-        private Registration(OpenTelemetry openTelemetry, Object owner) {
-            this.openTelemetry = openTelemetry;
-            this.owner = owner;
+        /** Creates the immutable pair published to readers in one volatile write. */
+        private DelegateTracer(OpenTelemetry delegate, Tracer tracer) {
+            this.delegate = delegate;
+            this.tracer = tracer;
         }
     }
+
+    /**
+     * Holds a deployment delegate and the lifecycle that owns its registration.
+     */
+    private record Registration(OpenTelemetry openTelemetry, Object owner) { }
 }
