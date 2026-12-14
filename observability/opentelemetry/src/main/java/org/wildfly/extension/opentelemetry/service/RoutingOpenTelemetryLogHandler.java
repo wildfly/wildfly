@@ -6,6 +6,7 @@
 package org.wildfly.extension.opentelemetry.service;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -19,6 +20,7 @@ import io.smallrye.opentelemetry.api.OpenTelemetryLogHandler;
 public final class RoutingOpenTelemetryLogHandler extends Handler {
     private final OpenTelemetryLogHandler serverHandler;
     private final Map<ClassLoader, OpenTelemetryLogHandler> deploymentHandlers = new ConcurrentHashMap<>();
+    private final Set<String> nonDeploymentClassNames = ConcurrentHashMap.newKeySet();
 
     /**
      * Creates a handler whose fallback route uses the server OpenTelemetry instance.
@@ -30,14 +32,15 @@ public final class RoutingOpenTelemetryLogHandler extends Handler {
     }
 
     /**
-     * Registers the telemetry route for a deployment class loader.
+     * Registers the telemetry route for a deployment class loader and invalidates cached source-class misses.
      *
      * @param deploymentClassLoader the deployment class loader
      * @param deploymentOpenTelemetry the deployment telemetry instance
      */
-    public void register(ClassLoader deploymentClassLoader,
+    public synchronized void register(ClassLoader deploymentClassLoader,
                      OpenTelemetry deploymentOpenTelemetry) {
         deploymentHandlers.put(deploymentClassLoader, new OpenTelemetryLogHandler(deploymentOpenTelemetry));
+        nonDeploymentClassNames.clear();
     }
 
     /**
@@ -61,6 +64,7 @@ public final class RoutingOpenTelemetryLogHandler extends Handler {
 
     /**
      * Finds the deployment handler using the publishing thread first and the record source as a handoff-safe fallback.
+     * Caches source-class misses until another deployment is registered.
      *
      * @param record the log record being published
      * @return the matching deployment handler, or {@code null} for the server fallback
@@ -70,19 +74,26 @@ public final class RoutingOpenTelemetryLogHandler extends Handler {
         OpenTelemetryLogHandler handler = contextClassLoader == null
                 ? null
                 : deploymentHandlers.get(contextClassLoader);
-        if (handler != null || record.getSourceClassName() == null) {
+        String sourceClassName = record.getSourceClassName();
+        if (handler != null || sourceClassName == null || nonDeploymentClassNames.contains(sourceClassName)) {
             return handler;
         }
 
-        for (Map.Entry<ClassLoader, OpenTelemetryLogHandler> entry : deploymentHandlers.entrySet()) {
-            try {
-                Class<?> sourceClass = Class.forName(record.getSourceClassName(), false, entry.getKey());
-                if (sourceClass.getClassLoader() == entry.getKey()) {
-                    return entry.getValue();
-                }
-            } catch (ClassNotFoundException | LinkageError ignored) {
-                // The source class belongs to another deployment or to the server.
+        synchronized (this) {
+            if (nonDeploymentClassNames.contains(sourceClassName)) {
+                return null;
             }
+            for (Map.Entry<ClassLoader, OpenTelemetryLogHandler> entry : deploymentHandlers.entrySet()) {
+                try {
+                    Class<?> sourceClass = Class.forName(sourceClassName, false, entry.getKey());
+                    if (sourceClass.getClassLoader() == entry.getKey()) {
+                        return entry.getValue();
+                    }
+                } catch (ClassNotFoundException | LinkageError ignored) {
+                    // The source class belongs to another deployment or to the server.
+                }
+            }
+            nonDeploymentClassNames.add(sourceClassName);
         }
         return null;
     }

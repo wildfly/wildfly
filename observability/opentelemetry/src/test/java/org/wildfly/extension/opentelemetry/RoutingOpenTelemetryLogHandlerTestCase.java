@@ -11,6 +11,7 @@ import static org.junit.Assert.assertTrue;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 
@@ -81,6 +82,54 @@ public class RoutingOpenTelemetryLogHandlerTestCase {
             assertEquals("Deployment log must be routed using its source class",
                     "deployment",
                     deploymentExporter.records.get(0).getResource().getAttribute(SERVICE_NAME));
+        } finally {
+            Thread.currentThread().setContextClassLoader(originalClassLoader);
+            handler.close();
+            deploymentProvider.close();
+            serverProvider.close();
+        }
+    }
+
+    /** Verifies source-class misses are cached and a new deployment invalidates the cache. */
+    @Test
+    public void cachesSourceClassMissesUntilDeploymentRegistration() {
+        CapturingExporter serverExporter = new CapturingExporter();
+        CapturingExporter deploymentExporter = new CapturingExporter();
+        SdkLoggerProvider serverProvider = loggerProvider("server", serverExporter);
+        SdkLoggerProvider deploymentProvider = loggerProvider("deployment", deploymentExporter);
+        RoutingOpenTelemetryLogHandler handler = new RoutingOpenTelemetryLogHandler(openTelemetry(serverProvider));
+        String sourceClassName = RoutingOpenTelemetryLogHandlerTestCase.class.getName();
+        AtomicInteger lookups = new AtomicInteger();
+        ClassLoader unrelatedDeploymentClassLoader = new ClassLoader() {
+            /** Counts source class lookups so repeated misses are observable. */
+            @Override
+            public Class<?> loadClass(String name) throws ClassNotFoundException {
+                if (sourceClassName.equals(name)) {
+                    lookups.incrementAndGet();
+                }
+                return super.loadClass(name);
+            }
+        };
+        ClassLoader originalClassLoader = Thread.currentThread().getContextClassLoader();
+
+        try {
+            handler.register(unrelatedDeploymentClassLoader, openTelemetry(deploymentProvider));
+            Thread.currentThread().setContextClassLoader(new ClassLoader() { });
+            LogRecord record = new LogRecord(Level.INFO, "source log");
+            record.setSourceClassName(sourceClassName);
+            handler.publish(record);
+            handler.publish(record);
+
+            assertEquals("A cached miss must skip repeated class loading", 1, lookups.get());
+            assertEquals("Both unmatched records must reach the server", 2, serverExporter.records.size());
+
+            handler.register(RoutingOpenTelemetryLogHandlerTestCase.class.getClassLoader(),
+                    openTelemetry(deploymentProvider));
+            handler.publish(record);
+
+            assertEquals("The new deployment must receive the previously unmatched source", 1,
+                    deploymentExporter.records.size());
+            assertEquals("The new deployment record must not reach the server", 2, serverExporter.records.size());
         } finally {
             Thread.currentThread().setContextClassLoader(originalClassLoader);
             handler.close();
