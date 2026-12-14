@@ -75,8 +75,7 @@ public class OpenTelemetryDeploymentProcessor implements DeploymentUnitProcessor
             final WeldCapability weldCapability = deploymentUnit.getAttachment(Attachments.CAPABILITY_SERVICE_SUPPORT)
                     .getCapabilityRuntimeAPI(WELD_CAPABILITY_NAME, WeldCapability.class);
             if (!weldCapability.isPartOfWeldDeployment(deploymentUnit)) {
-                // Jakarta RESTful Web Services require Jakarta Contexts and Dependency Injection,
-                // without which, there's no integration needed
+                // OpenTelemetry support require Jakarta Contexts and Dependency Injection, without which, there's no integration needed
                 OTEL_LOGGER.debug("The deployment does not have Jakarta Contexts and Dependency Injection enabled. Skipping OpenTelemetry integration.");
                 return;
             }
