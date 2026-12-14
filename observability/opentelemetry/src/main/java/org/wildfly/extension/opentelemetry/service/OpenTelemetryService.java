@@ -82,10 +82,11 @@ public class OpenTelemetryService {
     /**
      * Creates and configures the server OpenTelemetry runtime.
      *
-     * @param config the resolved subsystem configuration
-     * @param vertx the Vert.x subsystem instance, or {@code null} when unavailable
+     * @param config      the resolved subsystem configuration
+     * @param vertx       the Vert.x subsystem instance, or {@code null} when unavailable
+     * @param sharedVertx whether the Vertx instance is a shared. Determines if it's manually closed with this service.
      */
-    public OpenTelemetryService(WildFlyOpenTelemetryConfig config, Vertx vertx) {
+    public OpenTelemetryService(WildFlyOpenTelemetryConfig config, Vertx vertx, boolean sharedVertx) {
         this.deploymentMetricReaders = new ConcurrentHashMap<>();
         this.configuredServiceName = config.properties().get(OTEL_SERVICE_NAME);
         this.routingOpenTelemetry = GLOBAL_ROUTER;
@@ -96,6 +97,12 @@ public class OpenTelemetryService {
         // a CDI lookup, and then to a direct instance creation.
         if (vertx != null) {
             AbstractVertxExporterProvider.withVertx(vertx);
+            // If the Vertx instance is shared (e.g., provided by the Vertx Feature-pack, then we do not want to close it,
+            // as it may be in use somewhere else. However, if the instance is created in OpenTelemetrySubsystemRegistrar.configure(),
+            // then we need to close that instance when we shut down this service.
+            if (!sharedVertx) {
+                closeables.add(vertx::close);
+            }
         }
         this.openTelemetry = buildOpenTelemetry(config);
         registerGlobalRouter(openTelemetry);
@@ -128,7 +135,6 @@ public class OpenTelemetryService {
      * Builds the configured SDK and captures the components deployments must share.
      *
      * @param config the resolved subsystem configuration
-     * @param vertx the Vert.x subsystem instance, or {@code null} when unavailable
      * @return the configured SDK, or the no-op implementation when disabled
      */
     private OpenTelemetry buildOpenTelemetry(WildFlyOpenTelemetryConfig config) {
@@ -450,6 +456,7 @@ public class OpenTelemetryService {
 
     /** Builds an {@link OpenTelemetryService} after its configuration has been supplied. */
     public static class Builder {
+        private boolean sharedVertx;
         private WildFlyOpenTelemetryConfig config;
         private Vertx vertx;
 
@@ -475,6 +482,11 @@ public class OpenTelemetryService {
             return this;
         }
 
+        public Builder sharedVertx(boolean sharedVertx) {
+            this.sharedVertx = sharedVertx;
+            return this;
+        }
+
         /**
          * Creates the configured service.
          *
@@ -485,7 +497,7 @@ public class OpenTelemetryService {
             if (config == null) {
                 throw new IllegalStateException("config is required");
             }
-            return new OpenTelemetryService(config, vertx);
+            return new OpenTelemetryService(config, vertx, sharedVertx);
         }
     }
 

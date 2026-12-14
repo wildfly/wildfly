@@ -262,12 +262,13 @@ class OpenTelemetrySubsystemRegistrar implements SubsystemResourceDefinitionRegi
             ServiceDependency.on(WildFlyOpenTelemetryConfig.SERVICE_DESCRIPTOR);
         ServiceDependency<Vertx> vertxDep = injectVertx
                 ? VertxProxyReflection.dependency()
-                : ServiceDependency.from(() -> Vertx.vertx());
+                : ServiceDependency.from(Vertx::vertx);
 
         installers.add(ServiceInstaller.BlockingBuilder
             .of(() -> new OpenTelemetryService.Builder()
                 .config(configDep.get())
                 .vertx(vertxDep.get())
+                .sharedVertx(injectVertx)
                 .build())
             .provides(OPENTELEMETRY_SERVICE)
             .requires(configDep)

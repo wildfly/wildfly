@@ -166,7 +166,7 @@ public class OpenTelemetryServiceTestCase {
         @SuppressWarnings("unchecked")
         Map<String, String> properties = (Map<String, String>) builderProperties.get(configBuilder);
         properties.put("otel.sdk.disabled", "true");
-        OpenTelemetryService service = new OpenTelemetryService(configBuilder.build(), null);
+        OpenTelemetryService service = new OpenTelemetryService(configBuilder.build(), null, false);
         Field exporterField = OpenTelemetryService.class.getDeclaredField("logRecordExporter");
         exporterField.setAccessible(true);
         exporterField.set(service, new NoopLogRecordExporter());
@@ -205,7 +205,7 @@ public class OpenTelemetryServiceTestCase {
     public void testServiceCanBeRebuiltAfterRestart() {
         WildFlyOpenTelemetryConfig config = mock(WildFlyOpenTelemetryConfig.class);
         when(config.properties()).thenReturn(Map.of("otel.sdk.disabled", "true"));
-        OpenTelemetryService first = new OpenTelemetryService(config, null);
+        OpenTelemetryService first = new OpenTelemetryService(config, null, false);
         try {
             OpenTelemetryService second = new OpenTelemetryService.Builder().config(config).build();
             second.shutdown();
