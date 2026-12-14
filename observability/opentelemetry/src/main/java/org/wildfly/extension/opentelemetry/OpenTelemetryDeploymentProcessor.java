@@ -6,6 +6,7 @@
 package org.wildfly.extension.opentelemetry;
 
 import static org.jboss.as.weld.Capabilities.WELD_CAPABILITY_NAME;
+import static org.wildfly.extension.opentelemetry.DeploymentTelemetryConfig.CONFIG_ATTACHMENT_KEY;
 import static org.wildfly.extension.opentelemetry.OpenTelemetryExtensionLogger.OTEL_LOGGER;
 import static org.wildfly.extension.opentelemetry.api.WildFlyOpenTelemetryConfig.OTEL_SDK_DISABLED;
 
@@ -44,10 +45,6 @@ import org.wildfly.extension.opentelemetry.api.OpenTelemetryCdiExtension;
  * Creates deployment-scoped OpenTelemetry providers and releases them when the deployment stops.
  */
 public class OpenTelemetryDeploymentProcessor implements DeploymentUnitProcessor {
-    /** Deployment attachment containing effective OpenTelemetry properties and exporter ownership. */
-    public static final AttachmentKey<DeploymentTelemetryConfig> CONFIG_ATTACHMENT_KEY =
-            AttachmentKey.create(DeploymentTelemetryConfig.class);
-
     /** Service supplied by the deployment dependency before POST_MODULE processing. */
     static final AttachmentKey<OpenTelemetryService> SERVICE_ATTACHMENT_KEY =
             AttachmentKey.create(OpenTelemetryService.class);
@@ -56,7 +53,7 @@ public class OpenTelemetryDeploymentProcessor implements DeploymentUnitProcessor
             AttachmentKey.create(DeploymentHandle.class);
 
     /** Creates a processor that reads the ready OpenTelemetry service from each deployment. */
-    public OpenTelemetryDeploymentProcessor() {
+    OpenTelemetryDeploymentProcessor() {
     }
 
     /** {@inheritDoc} */

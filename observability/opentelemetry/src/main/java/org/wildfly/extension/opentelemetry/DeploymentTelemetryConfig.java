@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 
+import org.jboss.as.server.deployment.AttachmentKey;
 import org.wildfly.extension.opentelemetry.api.WildFlyOpenTelemetryConfig;
 
 /**
@@ -16,6 +17,10 @@ import org.wildfly.extension.opentelemetry.api.WildFlyOpenTelemetryConfig;
  * and sampler selections.
  */
 public final class DeploymentTelemetryConfig {
+    /** Deployment attachment containing effective OpenTelemetry properties and exporter ownership. */
+    public static final AttachmentKey<DeploymentTelemetryConfig> CONFIG_ATTACHMENT_KEY =
+            AttachmentKey.create(DeploymentTelemetryConfig.class);
+
     /** OpenTelemetry signals that can select a deployment-owned exporter pipeline. */
     public enum Signal {
         /** Log records. */

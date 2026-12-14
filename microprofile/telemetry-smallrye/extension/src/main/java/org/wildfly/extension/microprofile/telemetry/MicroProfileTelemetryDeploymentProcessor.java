@@ -77,7 +77,7 @@ public class MicroProfileTelemetryDeploymentProcessor implements DeploymentUnitP
                         properties.put(WildFlyOpenTelemetryConfig.OTEL_EXPORTER_OTLP_ENDPOINT, endpoint);
                     }
                 }
-                deploymentUnit.putAttachment(OpenTelemetryDeploymentProcessor.CONFIG_ATTACHMENT_KEY,
+                deploymentUnit.putAttachment(DeploymentTelemetryConfig.CONFIG_ATTACHMENT_KEY,
                         new DeploymentTelemetryConfig(properties, applicationExporters,
                                 usesApplicationProperty(deploymentConfig, OTEL_TRACES_SAMPLER)));
             }
