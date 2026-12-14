@@ -131,7 +131,6 @@ import org.jboss.as.server.DeploymentProcessorTarget;
 import org.jboss.as.server.deployment.Phase;
 import org.jboss.as.server.deployment.jbossallxml.JBossAllXmlParserRegisteringProcessor;
 import org.jboss.as.server.suspend.SuspendController;
-import org.jboss.as.server.suspend.SuspendableActivityRegistrar;
 import org.jboss.as.txn.service.TxnServices;
 import org.jboss.as.txn.service.UserTransactionAccessControlService;
 import org.jboss.dmr.ModelNode;
@@ -535,23 +534,24 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
             public ServiceController<?> install(RequirementServiceTarget target) {
                 ServiceName moduleRegistryServiceName = ServiceName.JBOSS.append("ejb.remote.module-availability-registrar-service-provider-registrar");
 
-                ejbClientServicesProvider.get().getModuleProviderRegistrarServiceInstaller(moduleRegistryServiceName).install(target);
+                for (ServiceInstaller installer : ejbClientServicesProvider.get().getModuleProviderRegistrarServiceInstallers(moduleRegistryServiceName)) {
+                    installer.install(target);
+                }
 
                 // service dependencies of the DeploymentRepository
-                ServiceDependency<SuspendableActivityRegistrar> activityRegistrar = ServiceDependency.on(SuspendableActivityRegistrar.SERVICE_DESCRIPTOR);
                 ServiceDependency<ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember>> serviceProviderRegistrar = ServiceDependency.on(moduleRegistryServiceName);
 
-                // NOTE: choose the correct builder to avoid service installation issues (need a supplier builder here)
-                return ServiceInstaller.BlockingLifecycleBuilder.of(() -> new DeploymentRepositoryService(activityRegistrar, serviceProviderRegistrar), ServiceDependency.on(Capabilities.MANAGEMENT_EXECUTOR))
-                        .requires(List.of(serviceProviderRegistrar, activityRegistrar))
+                return ServiceInstaller.BlockingLifecycleBuilder.of(serviceProviderRegistrar.map(DeploymentRepositoryService::new), ServiceDependency.on(Capabilities.MANAGEMENT_EXECUTOR))
+                        .requires(List.of(serviceProviderRegistrar))
                         .provides(DeploymentRepositoryService.SERVICE_NAME)
                         .build()
                         .install(target);
             }
         };
-        ServiceInstaller.Builder builder = ServiceInstaller.Builder.of(installer, context.getCapabilityServiceSupport());
-        builder.requires(ejbClientServicesProvider);
-        builder.build().install(context);
+        ServiceInstaller.Builder.of(installer, context.getCapabilityServiceSupport())
+                .requires(ejbClientServicesProvider)
+                .build()
+                .install(context);
     }
 
     /**
