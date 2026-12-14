@@ -40,6 +40,7 @@ import org.jboss.as.controller.CapabilityServiceTarget;
 import org.jboss.as.controller.OperationContext;
 import org.jboss.as.controller.OperationFailedException;
 import org.jboss.as.controller.ProcessType;
+import org.jboss.as.controller.RequirementServiceBuilder;
 import org.jboss.as.controller.RequirementServiceTarget;
 import org.jboss.as.controller.RunningMode;
 import org.jboss.as.controller.ServiceNameFactory;
@@ -144,12 +145,12 @@ import org.jboss.msc.service.Service;
 import org.jboss.msc.service.ServiceBuilder;
 import org.jboss.msc.service.ServiceController;
 import org.jboss.msc.service.ServiceName;
-import org.jboss.msc.service.ServiceTarget;
 import org.jboss.msc.service.StartContext;
 import org.jboss.msc.service.StopContext;
 import org.jboss.remoting3.Endpoint;
 import org.omg.PortableServer.POA;
 import org.wildfly.clustering.ejb.remote.EjbClientServicesProvider;
+import org.wildfly.clustering.server.Group;
 import org.wildfly.clustering.server.GroupMember;
 import org.wildfly.clustering.server.provider.ServiceProviderRegistrar;
 import org.wildfly.clustering.server.registry.Registry;
@@ -158,7 +159,6 @@ import org.wildfly.common.function.Functions;
 import org.wildfly.discovery.spi.DiscoveryProvider;
 import org.wildfly.iiop.openjdk.rmi.DelegatingStubFactoryFactory;
 import org.wildfly.iiop.openjdk.service.CorbaPOAService;
-import org.wildfly.service.descriptor.NullaryServiceDescriptor;
 import org.wildfly.subsystem.resource.operation.ResourceOperationRuntimeHandler;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
@@ -176,9 +176,6 @@ import org.wildfly.transaction.client.naming.txn.TxnNamingContextFactory;
 class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
 
     private static final String REMOTING_ENDPOINT_CAPABILITY = "org.wildfly.remoting.endpoint";
-
-    // alias for the ServiceProviderRegistrar used by the DeploymentRepository
-    private static final NullaryServiceDescriptor<ServiceProviderRegistrar<Object, GroupMember>> MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR = NullaryServiceDescriptor.of("org.wildfly.ejb.remote.module-availability-registrar-service-provider-registrar", (Class<ServiceProviderRegistrar<Object, GroupMember>>) (Class<?>) ServiceProviderRegistrar.class);
 
     private final AtomicReference<String> defaultDistinctName;
     private final AtomicBoolean defaultAllowEjbRegex;
@@ -531,23 +528,20 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
                                                     final Resource ejbSubsystemResource,
                                                     final boolean appclient) throws OperationFailedException {
 
-        // service dependencies of the DeploymentRepository
-        ServiceDependency<SuspendableActivityRegistrar> activityRegistrar = ServiceDependency.on(SuspendableActivityRegistrar.SERVICE_DESCRIPTOR);
-        ServiceDependency<ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember>> serviceProviderRegistrar =
-                ServiceDependency.on(MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR).map(ServiceProviderRegistrar.class::cast);
-
         // get the service which provides the service installers
-        ServiceDependency<EjbClientServicesProvider> ejbClientServicesProvider =
-                EJB3RemoteServiceAdd.getEjbClientServicesProvider(context, getRemoteResourceModel(ejbSubsystemResource), EJB3SubsystemRootResourceDefinition.EJB_CAPABILITY);
+        ServiceDependency<EjbClientServicesProvider> ejbClientServicesProvider = EJB3RemoteServiceAdd.getEjbClientServicesProvider(context, getRemoteResourceModel(ejbSubsystemResource), EJB3SubsystemRootResourceDefinition.EJB_CAPABILITY);
 
         // create an installer to install (1) the abstractions the DeplomentRepository depends upon and (2) the DeploymentRepository
         ServiceInstaller installer = new ServiceInstaller() {
             @Override
             public ServiceController<?> install(RequirementServiceTarget target) {
-                // install the cache-based abstractions
-                for (ServiceInstaller installer : ejbClientServicesProvider.get().getServiceProviderRegistrarServiceInstallers(MODULE_AVAILABILITY_REGISTRAR_SERVICE_PROVIDER_REGISTRAR)) {
-                    ServiceController<?> controller = installer.install(target);
-                }
+                ServiceName moduleRegistryServiceName = ServiceName.JBOSS.append("ejb.remote.module-availability-registrar-service-provider-registrar");
+
+                ejbClientServicesProvider.get().getModuleProviderRegistrarServiceInstaller(moduleRegistryServiceName).install(target);
+
+                // service dependencies of the DeploymentRepository
+                ServiceDependency<SuspendableActivityRegistrar> activityRegistrar = ServiceDependency.on(SuspendableActivityRegistrar.SERVICE_DESCRIPTOR);
+                ServiceDependency<ServiceProviderRegistrar<EJBModuleIdentifier, GroupMember>> serviceProviderRegistrar = ServiceDependency.on(moduleRegistryServiceName);
 
                 // NOTE: choose the correct builder to avoid service installation issues (need a supplier builder here)
                 return ServiceInstaller.BlockingLifecycleBuilder.of(() -> new DeploymentRepositoryService(activityRegistrar, serviceProviderRegistrar), ServiceDependency.on(Capabilities.MANAGEMENT_EXECUTOR))
@@ -577,25 +571,27 @@ class EJB3SubsystemAdd extends AbstractBoottimeAddStepHandler {
                                                             final Resource ejbSubsystemResource,
                                                             final boolean appclient) throws OperationFailedException {
 
-        final ServiceTarget serviceTarget = context.getCapabilityServiceTarget();
+        final RequirementServiceTarget serviceTarget = context.getCapabilityServiceTarget();
 
         // add in the local discovery provider
-        final ServiceBuilder<?> localDiscoveryProviderBuilder = serviceTarget.addService();
+        final RequirementServiceBuilder<?> localDiscoveryProviderBuilder = serviceTarget.addService();
         final Consumer<DiscoveryProvider> discoveryProviderConsumer = localDiscoveryProviderBuilder.provides(LocalEJBDiscoveryProviderService.SERVICE_NAME);
         final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrarSupplier = localDiscoveryProviderBuilder.requires(DeploymentRepositoryService.SERVICE_NAME);
         final Supplier<ServerEnvironment> serverEnvironmentSupplier = localDiscoveryProviderBuilder.requires(ServerEnvironmentService.SERVICE_NAME);
         // if the "remote" resource is present, pass in references to the client mappings registries installed there
-        List<Supplier<Registry>> clientMappingsRegistrySupplierList = new ArrayList<>();
+        List<Supplier<Group<GroupMember>>> groupProviders = List.of();
         if (ejbSubsystemResource.hasChild(EJB3SubsystemModel.REMOTE_SERVICE_PATH)) {
             final ModelNode remoteModel = ejbSubsystemResource.getChild(REMOTE_SERVICE_PATH).getModel();
             final List<ModelNode> connectors = EJB3RemoteResourceDefinition.CONNECTORS.resolveModelAttribute(context, remoteModel).asList();
+            groupProviders = new ArrayList<>(connectors.size());
             for (ModelNode connector : connectors) {
                 String connectorName = connector.asString();
-                final Supplier<Registry> registrySupplier = localDiscoveryProviderBuilder.requires(ServiceNameFactory.resolveServiceName(EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_REGISTRY, connectorName));
-                clientMappingsRegistrySupplierList.add(registrySupplier);
+                ServiceDependency<Group<GroupMember>> groupProvider = ServiceDependency.on(EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_REGISTRY, connectorName).map(Registry::getGroup);
+                groupProvider.accept(localDiscoveryProviderBuilder);
+                groupProviders.add(groupProvider);
             }
         }
-        final LocalEJBDiscoveryProviderService localDiscoveryProviderService = new LocalEJBDiscoveryProviderService(discoveryProviderConsumer, serverEnvironmentSupplier, moduleAvailabilityRegistrarSupplier, clientMappingsRegistrySupplierList);
+        final LocalEJBDiscoveryProviderService localDiscoveryProviderService = new LocalEJBDiscoveryProviderService(discoveryProviderConsumer, serverEnvironmentSupplier, moduleAvailabilityRegistrarSupplier, groupProviders);
         localDiscoveryProviderBuilder.setInstance(localDiscoveryProviderService);
         localDiscoveryProviderBuilder.setInitialMode(ServiceController.Mode.ON_DEMAND);
         localDiscoveryProviderBuilder.install();

@@ -12,12 +12,9 @@ import org.wildfly.clustering.ejb.infinispan.network.ClientMappingsRegistryEntry
 import org.wildfly.clustering.ejb.remote.EjbClientServicesProvider;
 import org.wildfly.clustering.infinispan.service.CacheConfigurationServiceInstaller;
 import org.wildfly.clustering.infinispan.service.CacheServiceInstaller;
-import org.wildfly.clustering.server.GroupMember;
-import org.wildfly.clustering.server.provider.ServiceProviderRegistrar;
 import org.wildfly.clustering.server.service.BinaryServiceConfiguration;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
 import org.wildfly.clustering.server.service.FilteredBinaryServiceInstallerProvider;
-import org.wildfly.service.descriptor.NullaryServiceDescriptor;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
 
@@ -50,16 +47,12 @@ public class InfinispanEjbClientServicesProvider implements EjbClientServicesPro
         this.configurator = configurator;
     }
 
-    /**
+    /*
      * This method sets up the ServiceInstallers for the distributed variant of the ClientMappingsRegistry abstraction, for
      * a given connector and list of ClientMappings instances.
      *
      * It makes use of the FilteredBinaryServiceInstallerProvider to service-load the Registry and RegistryFactory
      * clustering abstractions used to support the client mappings registry itself.
-     *
-     * @param connectorName name of the Remoting connector to which these mappings apply
-     * @param clientMappings the list of client mappings associated with the connector
-     * @return a configured set of ServiceInstaller instances for installing the client mappings registry
      */
     @Override
     public Iterable<ServiceInstaller> getClientMappingsRegistryServiceInstallers(String connectorName, ServiceDependency<List<ClientMapping>> clientMappings) {
@@ -72,22 +65,14 @@ public class InfinispanEjbClientServicesProvider implements EjbClientServicesPro
         return installers;
     }
 
-    /**
+    /*
      * This method sets up the ServiceInstallers for the distributed variant of the ServiceProviderRegistrar abstraction.
      *
      * Module availability is tracked by a ServiceProviderRegistrar installed over a dedicated cache, created from the same
      * template as the configured cache. This mirrors the handling of the client mappings registry.
-
-     * @return a configured set of ServiceInstaller instances for installing the service provider registrar
      */
     @Override
-    public <T> Iterable<ServiceInstaller> getServiceProviderRegistrarServiceInstallers(NullaryServiceDescriptor<ServiceProviderRegistrar<T, GroupMember>> descriptor) {
-        ServiceDependency<ServiceProviderRegistrar<Object, GroupMember>> serviceProviderRegistrar = configuration.getServiceDependency(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR);
-
-        // create an installer to install a well-known alias to that SPR
-        ServiceName aliasServiceName = ServiceName.parse(descriptor.getName());
-        return List.of(ServiceInstaller.BlockingBuilder.of(serviceProviderRegistrar)
-                .provides(aliasServiceName)
-                .build());
+    public ServiceInstaller getModuleProviderRegistrarServiceInstaller(ServiceName name) {
+        return ServiceInstaller.BlockingBuilder.of(this.configuration.getServiceDependency(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR)).provides(name).build();
     }
 }

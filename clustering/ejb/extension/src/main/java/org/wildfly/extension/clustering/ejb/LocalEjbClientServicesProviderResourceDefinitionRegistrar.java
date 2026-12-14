@@ -5,7 +5,6 @@
 package org.wildfly.extension.clustering.ejb;
 
 import org.jboss.as.controller.OperationContext;
-import org.jboss.as.controller.OperationFailedException;
 import org.jboss.dmr.ModelNode;
 import org.wildfly.clustering.ejb.remote.EjbClientServicesProvider;
 
@@ -21,7 +20,7 @@ public class LocalEjbClientServicesProviderResourceDefinitionRegistrar extends E
     }
 
     @Override
-    public EjbClientServicesProvider resolve(OperationContext context, ModelNode model) throws OperationFailedException {
+    public EjbClientServicesProvider resolve(OperationContext context, ModelNode model) {
         return LocalEjbClientServicesProvider.INSTANCE;
     }
 }

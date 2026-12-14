@@ -19,7 +19,6 @@ import org.jboss.msc.service.StartException;
 import org.jboss.msc.service.StopContext;
 import org.wildfly.clustering.server.Group;
 import org.wildfly.clustering.server.GroupMember;
-import org.wildfly.clustering.server.registry.Registry;
 import org.wildfly.discovery.AttributeValue;
 import org.wildfly.discovery.ServiceURL;
 import org.wildfly.discovery.impl.MutableDiscoveryProvider;
@@ -43,7 +42,7 @@ public class LocalEJBDiscoveryProviderService implements Service {
     private Consumer<DiscoveryProvider> discoveryProviderConsumer;
     private final Supplier<ServerEnvironment> serverEnvironmentSupplier;
     private final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrarSupplier;
-    private final List<Supplier<Registry>> clientMappingsRegistriesSupplier;
+    private final List<Supplier<Group<GroupMember>>> groupProviders;
 
     private final Object serviceLock = new Object();
     private final MutableDiscoveryProvider mutableDiscoveryProvider = new MutableDiscoveryProvider();
@@ -54,11 +53,11 @@ public class LocalEJBDiscoveryProviderService implements Service {
     public LocalEJBDiscoveryProviderService(final Consumer<DiscoveryProvider> discoveryProviderConsumer,
                                             final Supplier<ServerEnvironment> serverEnvironmentSupplier,
                                             final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrarSupplier,
-                                            final List<Supplier<Registry>> clientMappingsRegistriesSupplier) {
+                                            final List<Supplier<Group<GroupMember>>> groupProviders) {
         this.discoveryProviderConsumer = discoveryProviderConsumer;
         this.serverEnvironmentSupplier = serverEnvironmentSupplier;
         this.moduleAvailabilityRegistrarSupplier = moduleAvailabilityRegistrarSupplier;
-        this.clientMappingsRegistriesSupplier = clientMappingsRegistriesSupplier;
+        this.groupProviders = groupProviders;
     }
 
     @Override
@@ -138,12 +137,10 @@ public class LocalEJBDiscoveryProviderService implements Service {
                         b.addAttribute(EJBClientContext.FILTER_ATTR_NODE, AttributeValue.fromString(ourNodeName));
 
                         // in cluster membership only when the client mappings registries are available
-                        if (clientMappingsRegistriesSupplier != null) {
-                            for (Supplier<Registry> registrySupplier : clientMappingsRegistriesSupplier) {
-                                Group<GroupMember> group = registrySupplier.get().getGroup();
-                                if (!group.isSingleton()) {
-                                    b.addAttribute(EJBClientContext.FILTER_ATTR_CLUSTER, AttributeValue.fromString(group.getName()));
-                                }
+                        for (Supplier<Group<GroupMember>> groupProvider : groupProviders) {
+                            Group<GroupMember> group = groupProvider.get();
+                            if (!group.isSingleton()) {
+                                b.addAttribute(EJBClientContext.FILTER_ATTR_CLUSTER, AttributeValue.fromString(group.getName()));
                             }
                         }
                         for (EJBModuleIdentifier moduleIdentifier : ourModules) {
