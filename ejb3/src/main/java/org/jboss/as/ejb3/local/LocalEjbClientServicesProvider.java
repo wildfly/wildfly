@@ -15,7 +15,7 @@ import org.wildfly.clustering.function.Runner;
 import org.wildfly.clustering.server.GroupMember;
 import org.wildfly.clustering.server.local.LocalGroup;
 import org.wildfly.clustering.server.local.provider.DefaultLocalServiceProviderRegistrar;
-import org.wildfly.clustering.server.local.registry.LocalRegistry;
+import org.wildfly.clustering.server.local.registry.DefaultLocalRegistry;
 import org.wildfly.clustering.server.provider.ServiceProviderRegistrar;
 import org.wildfly.clustering.server.registry.Registry;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
@@ -48,8 +48,7 @@ public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider 
     public Iterable<ServiceInstaller> getClientMappingsRegistryServiceInstallers(String connectorName, ServiceDependency<List<ClientMapping>> clientMappings) {
         ServiceDependency<Registry<GroupMember, Object, Object>> registry =
                 ((ServiceDependency<Registry<GroupMember, Object, Object>>)(ServiceDependency<?>)
-                        localGroup().combine(clientMappings, (group, mappings) ->
-                            LocalRegistry.of(group, Map.entry(group.getLocalMember().getName(), mappings), Runner.of())));
+                        localGroup().combine(clientMappings, (group, mappings) -> new DefaultLocalRegistry<>(group, Map.entry(group.getLocalMember().getName(), mappings), Runner.of())));
 
         // Must be provided beneath the ClusteringServiceDescriptor.REGISTRY base name: EJB3RemoteServiceAdd
         // scans the provided names of each returned installer and aliases any descendant of that base name
