@@ -329,9 +329,8 @@ public class OpenTelemetryService {
                                              String deploymentName, String defaultServiceName,
                                              Resource deploymentResource) {
         String serviceName = deploymentResource.getAttribute(ServiceAttributes.SERVICE_NAME);
-        serviceName = serviceName != null ? serviceName : configuredServiceName;
-        if (serviceName == null) {
-            serviceName = defaultServiceName;
+        if (serviceName == null || "unknown_service:java".equals(serviceName)) {
+            serviceName = configuredServiceName != null ? configuredServiceName : defaultServiceName;
         }
 
         Attributes attributes = Attributes.builder()
