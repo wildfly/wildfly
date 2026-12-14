@@ -53,7 +53,7 @@ import org.wildfly.security.manager.WildFlySecurityManager;
  * Server-level OpenTelemetry service that builds and manages the shared OpenTelemetry instance.
  * Follows the pattern of MicrometerService for consistency with WildFly's observability architecture.
  */
-public class OpenTelemetryService {
+public final class OpenTelemetryService {
     /**
      * Resource attribute key identifying the deployment. Mirrors the {@code deployment.name} OpenTelemetry
      * semantic convention, defined locally because that convention is only available at test scope.
@@ -84,7 +84,7 @@ public class OpenTelemetryService {
      * @param vertx       the Vert.x subsystem instance, or {@code null} when unavailable
      * @param sharedVertx whether the Vertx instance is a shared. Determines if it's manually closed with this service.
      */
-    public OpenTelemetryService(WildFlyOpenTelemetryConfig config, Vertx vertx, boolean sharedVertx) {
+    OpenTelemetryService(WildFlyOpenTelemetryConfig config, Vertx vertx, boolean sharedVertx) {
         this.deploymentMetricReaders = new ConcurrentHashMap<>();
         this.configuredServiceName = config.properties().get(OTEL_SERVICE_NAME);
         this.routingOpenTelemetry = GLOBAL_ROUTER;
