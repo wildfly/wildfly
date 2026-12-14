@@ -149,26 +149,26 @@ public class OpenTelemetryService {
             .addPropertiesSupplier(config::properties)
             .disableShutdownHook()
             .addResourceCustomizer((resource, configProps) -> {
-              this.serverResource = resource;
-              return resource;
+                this.serverResource = resource;
+                return resource;
             })
             .addMetricExporterCustomizer((exporter, configProps) -> {
-              OTEL_LOGGER.debugf("Wrapping metric exporter with AggregatingMetricExporter");
-              this.metricExporter = new AggregatingMetricExporter(exporter, () -> deploymentMetricReaders);
-              return metricExporter;
+                OTEL_LOGGER.debugf("Wrapping metric exporter with AggregatingMetricExporter");
+                this.metricExporter = new AggregatingMetricExporter(exporter, () -> deploymentMetricReaders);
+                return metricExporter;
             })
             .addSamplerCustomizer((sampler, configProps) -> {
-              this.sampler = sampler;
-              return sampler;
+                this.sampler = sampler;
+                return sampler;
             })
             .addSpanProcessorCustomizer((spanProcessor, configProps) -> {
-              spanProcessors.add(spanProcessor);
-              return spanProcessor;
+                spanProcessors.add(spanProcessor);
+                return spanProcessor;
             })
             .addLogRecordExporterCustomizer((exporter, configProps) -> {
-              // Capture the exporter so deployments can export logs under their own service.name.
-              this.logRecordExporter = exporter;
-              return exporter;
+                // Capture the exporter so deployments can export logs under their own service.name.
+                this.logRecordExporter = exporter;
+                return exporter;
             });
 
         // Requires FilePermission/RuntimePermission
