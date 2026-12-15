@@ -87,7 +87,7 @@ To remove the management model configuration (reverting to system properties or 
 
 ==== XML Configuration Example
 
-In the XML configuration (using `urn:wildfly:elytron:community:19.0` or later), brute force protection is configured using the `<brute-force-protection>` child element with XML attributes:
+In the XML configuration (using `urn:wildfly:elytron:community:20.0` or `urn:wildfly:elytron:preview:19.0` or later), brute force protection is configured using the `<brute-force-protection>` child element with XML attributes:
 
 [source,xml,options="nowrap"]
 ----
@@ -112,7 +112,8 @@ When both management model attributes and system properties are defined for a re
 1. **Management model values take precedence** over system properties for any explicitly configured fields.
 2. If the `brute-force-protection` attribute is defined on a realm:
    * The `enabled` field defaults to `true` if omitted in the management model.
-   * Any numeric field (`max-failed-attempts`, `lockout-interval`, `session-timeout`, `max-cached-sessions`) omitted or set to `-1` or `0` in the management model will fall back to the corresponding system property if defined; otherwise, it delegates to the Elytron library default.
+   * Any numeric field (`max-failed-attempts`, `lockout-interval`, `session-timeout`, `max-cached-sessions`) omitted in the management model will fall back to the corresponding system property if defined; otherwise, it delegates to the Elytron library default.
+   * Setting a numeric field explicitly to `-1` or `0` delegates directly to the Elytron library default (ignoring any system property).
 3. If the `brute-force-protection` attribute is undefined on a realm, the system properties are used. If no system properties are defined, the library defaults apply.
 
 NOTE: Changes to the management model brute force protection configuration or system properties require a reload of the server or restart of the affected realm services to take effect.
