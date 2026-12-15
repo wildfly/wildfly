@@ -288,12 +288,8 @@ public class EJB3RemoteServiceAdd extends AbstractBoottimeAddStepHandler {
             return ServiceDependency.on(EjbClientServicesProvider.SERVICE_DESCRIPTOR);
         }
         // the legacy case where distributable-ejb subsystem is not present but a the named cache container is present
-        String clusterName = EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_CLUSTER_NAME.resolveModelAttribute(context, model)
-                .asString();
-        if ((LEGACY_EJB_CLIENT_SERVICES_PROVIDER_FACTORY != null) && context.hasOptionalCapability(
-                RuntimeCapability.resolveCapabilityName(InfinispanServiceDescriptor.CACHE_CONTAINER, clusterName),
-                dependantCapability.getName(),
-                EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_CLUSTER_NAME.getName())) {
+        String clusterName = EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_CLUSTER_NAME.resolveModelAttribute(context, model).asString();
+        if ((LEGACY_EJB_CLIENT_SERVICES_PROVIDER_FACTORY != null) && context.hasOptionalCapability(InfinispanServiceDescriptor.CACHE_CONTAINER, clusterName, dependantCapability, EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_CLUSTER_NAME)) {
             EjbLogger.ROOT_LOGGER.legacyEjbClientServicesProviderInUse(clusterName);
             return ServiceDependency.of(LEGACY_EJB_CLIENT_SERVICES_PROVIDER_FACTORY.createEjbClientServicesProvider(clusterName));
         }

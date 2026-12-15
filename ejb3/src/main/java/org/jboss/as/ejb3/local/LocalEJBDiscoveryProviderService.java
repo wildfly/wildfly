@@ -8,7 +8,6 @@ package org.jboss.as.ejb3.local;
 import org.jboss.as.ejb3.logging.EjbLogger;
 import org.jboss.as.ejb3.deployment.ModuleAvailabilityRegistrar;
 import org.jboss.as.ejb3.deployment.ModuleAvailabilityRegistrarListener;
-import org.jboss.as.server.ServerEnvironment;
 import org.jboss.ejb.client.Affinity;
 import org.jboss.ejb.client.EJBClientContext;
 import org.jboss.ejb.client.EJBModuleIdentifier;
@@ -19,7 +18,6 @@ import org.jboss.msc.service.StartException;
 import org.jboss.msc.service.StopContext;
 import org.wildfly.clustering.server.Group;
 import org.wildfly.clustering.server.GroupMember;
-import org.wildfly.clustering.server.registry.Registry;
 import org.wildfly.discovery.AttributeValue;
 import org.wildfly.discovery.ServiceURL;
 import org.wildfly.discovery.impl.MutableDiscoveryProvider;
@@ -36,96 +34,93 @@ import java.util.function.Supplier;
 /**
  * A service which provides EJB client discovery information for local deployments.
  */
-public class LocalEJBDiscoveryProviderService implements Service {
+public class LocalEJBDiscoveryProviderService implements Service, ModuleAvailabilityRegistrarListener {
 
     public static final ServiceName SERVICE_NAME = ServiceName.JBOSS.append("ejb", "localDiscovery");
 
     private Consumer<DiscoveryProvider> discoveryProviderConsumer;
-    private final Supplier<ServerEnvironment> serverEnvironmentSupplier;
-    private final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrarSupplier;
-    private final List<Supplier<Registry>> clientMappingsRegistriesSupplier;
+    private final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrar;
+    private final List<Supplier<Group<GroupMember>>> groupProviders;
 
     private final Object serviceLock = new Object();
     private final MutableDiscoveryProvider mutableDiscoveryProvider = new MutableDiscoveryProvider();
-    private volatile ModuleAvailabilityRegistrarListener moduleAvailabilityRegistrarListener;
     private final Set<EJBModuleIdentifier> ourModules = new HashSet<>();
     private volatile ServiceURL cachedServiceURL;
 
     public LocalEJBDiscoveryProviderService(final Consumer<DiscoveryProvider> discoveryProviderConsumer,
-                                            final Supplier<ServerEnvironment> serverEnvironmentSupplier,
-                                            final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrarSupplier,
-                                            final List<Supplier<Registry>> clientMappingsRegistriesSupplier) {
+                                            final Supplier<ModuleAvailabilityRegistrar> moduleAvailabilityRegistrar,
+                                            final List<Supplier<Group<GroupMember>>> groupProviders) {
         this.discoveryProviderConsumer = discoveryProviderConsumer;
-        this.serverEnvironmentSupplier = serverEnvironmentSupplier;
-        this.moduleAvailabilityRegistrarSupplier = moduleAvailabilityRegistrarSupplier;
-        this.clientMappingsRegistriesSupplier = clientMappingsRegistriesSupplier;
+        this.moduleAvailabilityRegistrar = moduleAvailabilityRegistrar;
+        this.groupProviders = groupProviders;
+    }
+
+    @Override
+    public void listenerAdded(ModuleAvailabilityRegistrar registry) {
+        GroupMember localMember = this.moduleAvailabilityRegistrar.get().getLocalMember();
+        // send out the initial list of modules; if the server is suspended, this will not include local modules
+        synchronized (serviceLock) {
+            for (EJBModuleIdentifier ejbModuleIdentifier : registry.getServices()) {
+                Set<GroupMember> providers = registry.getProviders(ejbModuleIdentifier);
+                for (GroupMember provider : providers) {
+                    // only look for locally deployed modules
+                    if (localMember.equals(provider)) {
+                        ourModules.add(ejbModuleIdentifier);
+                        cachedServiceURL = null;
+                    }
+                }
+            }
+        }
+        EjbLogger.EJB3_INVOCATION_LOGGER.debugf("Sending initial module availability to local discovery provider");
+    }
+
+    /*
+     * Add the locally deployed modules to the cache
+     */
+    @Override
+    public void modulesAvailable(Map<EJBModuleIdentifier, Set<GroupMember>> modules) {
+        GroupMember localMember = this.moduleAvailabilityRegistrar.get().getLocalMember();
+        synchronized (serviceLock) {
+            for (Map.Entry<EJBModuleIdentifier, Set<GroupMember>> entry : modules.entrySet()) {
+                EJBModuleIdentifier ejbModuleIdentifier = entry.getKey();
+                Set<GroupMember> providers = entry.getValue();
+                for (GroupMember provider : providers) {
+                    if (localMember.equals(provider)) {
+                        ourModules.add(ejbModuleIdentifier);
+                        cachedServiceURL = null;
+                    }
+                }
+            }
+        }
+    }
+
+    /*
+     * Remove the locally undeployed modules from the cache
+     */
+    @Override
+    public void modulesUnavailable(Map<EJBModuleIdentifier, Set<GroupMember>> modules) {
+        GroupMember localMember = this.moduleAvailabilityRegistrar.get().getLocalMember();
+        synchronized (serviceLock) {
+            for (Map.Entry<EJBModuleIdentifier, Set<GroupMember>> entry : modules.entrySet()) {
+                EJBModuleIdentifier ejbModuleIdentifier = entry.getKey();
+                Set<GroupMember> providers = entry.getValue();
+                for (GroupMember provider : providers) {
+                    if (localMember.equals(provider)) {
+                        ourModules.remove(ejbModuleIdentifier);
+                        cachedServiceURL = null;
+                    }
+                }
+            }
+        }
     }
 
     @Override
     public void start(StartContext context) throws StartException {
-        String ourNodeName = serverEnvironmentSupplier.get().getNodeName();
-
-        // define a listener to listen for deployments on this node
-        moduleAvailabilityRegistrarListener = new ModuleAvailabilityRegistrarListener() {
-            @Override
-            public void listenerAdded(ModuleAvailabilityRegistrar registrar) {
-                // send out the initial list of modules; if the server is suspended, this will not include local modules
-                synchronized (serviceLock) {
-                    for (EJBModuleIdentifier ejbModuleIdentifier : registrar.getServices()) {
-                        Set<GroupMember> providers = registrar.getProviders(ejbModuleIdentifier);
-                        for (GroupMember provider : providers) {
-                            // only look for locally deployed modules
-                            if (provider.getName().equals(ourNodeName)) {
-                                ourModules.add(ejbModuleIdentifier);
-                                cachedServiceURL = null;
-                            }
-                        }
-                    }
-                }
-                EjbLogger.EJB3_INVOCATION_LOGGER.debugf("Sending initial module availability to local discovery provider");
-            }
-
-            /*
-             * Add the locally deployed modules to the cache
-             */
-            @Override
-            public void modulesAvailable(Map<EJBModuleIdentifier,Set<GroupMember>> modules) {
-                synchronized (serviceLock) {
-                    for (Map.Entry<EJBModuleIdentifier, Set<GroupMember>> entry : modules.entrySet()) {
-                        EJBModuleIdentifier ejbModuleIdentifier = entry.getKey();
-                        Set<GroupMember> providers = entry.getValue();
-                        for (GroupMember provider : providers) {
-                            if (provider.getName().equals(ourNodeName)) {
-                                ourModules.add(ejbModuleIdentifier);
-                                cachedServiceURL = null;
-                            }
-                        }
-                    }
-                }
-            }
-
-            /*
-             * Remove the locally undeployed modules from the cache
-             */
-            @Override
-            public void modulesUnavailable(Map<EJBModuleIdentifier, Set<GroupMember>> modules) {
-                synchronized (serviceLock) {
-                    for (Map.Entry<EJBModuleIdentifier, Set<GroupMember>> entry : modules.entrySet()) {
-                        EJBModuleIdentifier ejbModuleIdentifier = entry.getKey();
-                        Set<GroupMember> providers = entry.getValue();
-                        for (GroupMember provider : providers) {
-                            if (provider.getName().equals(ourNodeName)) {
-                                ourModules.remove(ejbModuleIdentifier);
-                                cachedServiceURL = null;
-                            }
-                        }
-                    }
-                }
-            }
-        };
+        ModuleAvailabilityRegistrar registry = this.moduleAvailabilityRegistrar.get();
         // register the listener with the deployment repository
-        moduleAvailabilityRegistrarSupplier.get().addListener(moduleAvailabilityRegistrarListener);
+        registry.addListener(this);
 
+        GroupMember localMember = registry.getLocalMember();
         // define a discovery provider based on the set of modules deployed on this node
         mutableDiscoveryProvider.setDiscoveryProvider((serviceType, filterSpec, result) -> {
             ServiceURL serviceURL = this.cachedServiceURL;
@@ -135,15 +130,13 @@ public class LocalEJBDiscoveryProviderService implements Service {
                     if (serviceURL == null) {
                         ServiceURL.Builder b = new ServiceURL.Builder();
                         b.setUri(Affinity.LOCAL.getUri()).setAbstractType("ejb").setAbstractTypeAuthority("jboss");
-                        b.addAttribute(EJBClientContext.FILTER_ATTR_NODE, AttributeValue.fromString(ourNodeName));
+                        b.addAttribute(EJBClientContext.FILTER_ATTR_NODE, AttributeValue.fromString(localMember.getName()));
 
                         // in cluster membership only when the client mappings registries are available
-                        if (clientMappingsRegistriesSupplier != null) {
-                            for (Supplier<Registry> registrySupplier : clientMappingsRegistriesSupplier) {
-                                Group<GroupMember> group = registrySupplier.get().getGroup();
-                                if (!group.isSingleton()) {
-                                    b.addAttribute(EJBClientContext.FILTER_ATTR_CLUSTER, AttributeValue.fromString(group.getName()));
-                                }
+                        for (Supplier<Group<GroupMember>> groupProvider : groupProviders) {
+                            Group<GroupMember> group = groupProvider.get();
+                            if (!group.isSingleton()) {
+                                b.addAttribute(EJBClientContext.FILTER_ATTR_CLUSTER, AttributeValue.fromString(group.getName()));
                             }
                         }
                         for (EJBModuleIdentifier moduleIdentifier : ourModules) {
@@ -185,6 +178,6 @@ public class LocalEJBDiscoveryProviderService implements Service {
         discoveryProviderConsumer.accept(null);
 
         // de-register the listener with the deployment repository
-        moduleAvailabilityRegistrarSupplier.get().removeListener(moduleAvailabilityRegistrarListener);
+        this.moduleAvailabilityRegistrar.get().removeListener(this);
     }
 }

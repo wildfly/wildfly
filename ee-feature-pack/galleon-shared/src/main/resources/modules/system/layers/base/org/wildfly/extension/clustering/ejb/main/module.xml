@@ -35,6 +35,7 @@
         <module name="org.wildfly.clustering.marshalling.protostream"/>
         <module name="org.wildfly.clustering.marshalling.spi"/>
         <module name="org.wildfly.clustering.server.api"/>
+        <module name="org.wildfly.clustering.server.local"/>
         <module name="org.wildfly.clustering.server.service"/>
         <module name="org.wildfly.clustering.server.spi"/>
         <module name="org.wildfly.service"/>
