@@ -321,6 +321,9 @@ public class WeldBootstrapService implements Service {
                                 return;
                             }
                         } catch (InterruptedException | ExecutionException e) {
+                            if (e instanceof InterruptedException) {
+                                Thread.currentThread().interrupt();
+                            }
                             throw new RuntimeException(e);
                         }
                         if (deploymentController.getMode() != ServiceController.Mode.ACTIVE ||

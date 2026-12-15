@@ -92,6 +92,7 @@ public class StrictMaxPool<T> extends AbstractPool<T> {
             if (!acquired)
                 throw EjbLogger.ROOT_LOGGER.failedToAcquirePermit(timeout, timeUnit);
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw EjbLogger.ROOT_LOGGER.acquireSemaphoreInterrupted();
         }
 

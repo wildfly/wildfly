@@ -93,6 +93,7 @@ public class ShutDownInterceptorFactory implements InterceptorFactory {
                 try {
                     lock.wait();
                 } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                     throw new RuntimeException(e);
                 }
                 value = invocationCount;

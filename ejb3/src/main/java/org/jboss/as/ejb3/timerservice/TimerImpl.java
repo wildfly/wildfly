@@ -129,6 +129,7 @@ public class TimerImpl extends AbstractManagedTimer {
         try {
             timerService.cancelTimer(this);
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new EJBException(e);
         }
     }

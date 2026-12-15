@@ -54,6 +54,7 @@ public class OwnableReentrantLock {
                             --waiters;
                         }
                     } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                         throw new RuntimeException(e);
                     }
                 }
@@ -86,6 +87,7 @@ public class OwnableReentrantLock {
                             waiters--;
                         }
                     } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                         throw new RuntimeException(e);
                     }
                 }

@@ -186,6 +186,7 @@ public class JMSService implements Service<JMSServerManager> {
                         try {
                             latch.await(5, TimeUnit.SECONDS);
                         } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
                         }
                         activeMQActivationController = null;
                     }

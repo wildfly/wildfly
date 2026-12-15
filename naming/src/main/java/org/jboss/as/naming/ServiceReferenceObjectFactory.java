@@ -59,6 +59,7 @@ public class ServiceReferenceObjectFactory implements ServiceAwareObjectFactory 
         } catch (ServiceNotFoundException e) {
             throw NamingLogger.ROOT_LOGGER.cannotResolveService(serviceName);
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw NamingLogger.ROOT_LOGGER.threadInterrupt(serviceName);
         } catch (Throwable t) {
             throw NamingLogger.ROOT_LOGGER.cannotResolveService(serviceName, getClass().getName(), "START_FAILED");

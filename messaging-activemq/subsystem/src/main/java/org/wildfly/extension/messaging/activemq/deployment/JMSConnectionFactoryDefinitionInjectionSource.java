@@ -429,6 +429,7 @@ public class JMSConnectionFactoryDefinitionInjectionSource extends ResourceDefin
                         binder.addListener(lifecycleListener);
                         latch.await();
                     } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
                         return null;
                     } finally {
                         binder.removeListener(lifecycleListener);

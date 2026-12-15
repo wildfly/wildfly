@@ -91,6 +91,7 @@ public class WildFlyBindingRegistry implements BindingRegistry {
             try {
                 latch.await();
             } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
                 ROOT_LOGGER.failedToUnbindJndiName(name, 5, SECONDS.toString().toLowerCase(Locale.US));
             }
         }

@@ -72,6 +72,7 @@ public abstract class AsyncInvocationTask implements Runnable, Future<Object> {
                 result = asyncResult.get();
             }
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             setFailed(new IllegalStateException(e));
             return;
         } catch (ExecutionException e) {
