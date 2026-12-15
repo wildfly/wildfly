@@ -6,7 +6,6 @@
 package org.wildfly.clustering.ejb.cache.bean;
 
 import org.wildfly.clustering.ejb.bean.BeanInstance;
-import org.wildfly.clustering.ejb.bean.BeanMetaData;
 
 /**
  * A {@link BeanFactory} implementation that creates {@link CompositeBean} instances.

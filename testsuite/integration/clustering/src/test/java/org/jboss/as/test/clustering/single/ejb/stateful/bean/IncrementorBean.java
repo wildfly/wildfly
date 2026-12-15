@@ -19,6 +19,6 @@ public abstract class IncrementorBean implements Incrementor {
 
     @Remove
     @Override
-    public void remove() {
+    public void close() {
     }
 }

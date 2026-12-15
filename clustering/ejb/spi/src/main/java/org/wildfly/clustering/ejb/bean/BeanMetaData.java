@@ -12,10 +12,7 @@ import java.time.Instant;
  * @author Paul Ferraro
  * @param <K> the bean identifier type
  */
-public interface BeanMetaData<K> extends ImmutableBeanMetaData<K>, AutoCloseable {
+public interface BeanMetaData<K> extends ImmutableBeanMetaData<K> {
 
     void setLastAccessTime(Instant lastAccessTime);
-
-    @Override
-    void close();
 }
