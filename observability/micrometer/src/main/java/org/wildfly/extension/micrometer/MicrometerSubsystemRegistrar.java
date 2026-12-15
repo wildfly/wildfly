@@ -192,8 +192,8 @@ public class MicrometerSubsystemRegistrar implements SubsystemResourceDefinition
             // Given that this step runs in the VERIFY stage, and our service was started eagerly, the
             // service reference _should_ be non-null.
             if (service != null) {
-                service.collectRootResourceMetrics(context.readResourceFromRoot(EMPTY_ADDRESS),
-                                                   context.getRootResourceRegistration());
+                service.beginMetricCollection(context.readResourceFromRoot(EMPTY_ADDRESS),
+                                              context.getRootResourceRegistration());
             }
         }, OperationContext.Stage.VERIFY);
 
