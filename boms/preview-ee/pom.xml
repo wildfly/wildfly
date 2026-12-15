@@ -36,7 +36,7 @@
         <version.jakarta.ws.rs.jakarta-ws-rs-api>5.0.0-M1</version.jakarta.ws.rs.jakarta-ws-rs-api>
         <version.org.eclipse.yasson>3.1.0-M3</version.org.eclipse.yasson>
         <version.org.jboss.resteasy>8.0.0.Alpha1</version.org.jboss.resteasy>
-        <version.org.jboss.weld.weld>7.0.0.Final</version.org.jboss.weld.weld>
+        <version.org.jboss.weld.weld>7.0.1.Final</version.org.jboss.weld.weld>
         <version.org.jboss.weld.weld-api>7.0.Final</version.org.jboss.weld.weld-api>
     </properties>
 
