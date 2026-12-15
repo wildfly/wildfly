@@ -18,6 +18,7 @@ NOTE: It should be noted that the tracking of failed authentication attempts is
 in-memory only and does not survive restarts, additionally the state is not
 replicated to other nodes when operating in a cluster.
 
+[[brute-force-authentication-detection-defaults]]
 Brute force authentication detection is applied on a per realm basis and the
 following parameters can be adjusted to tune the operation of the utility.
 
@@ -112,8 +113,8 @@ When both management model attributes and system properties are defined for a re
 1. **Management model values take precedence** over system properties for any explicitly configured fields.
 2. If the `brute-force-protection` attribute is defined on a realm:
    * The `enabled` field defaults to `true` if omitted in the management model.
-   * Any numeric field (`max-failed-attempts`, `lockout-interval`, `session-timeout`, `max-cached-sessions`) omitted in the management model will fall back to the corresponding system property if defined; otherwise, it delegates to the Elytron library default.
-   * Setting a numeric field explicitly to `-1` or `0` delegates directly to the Elytron library default (ignoring any system property).
+   * If any numeric field (`max-failed-attempts`, `lockout-interval`, `session-timeout`, `max-cached-sessions`) is omitted in the management model, the subsystem will check the corresponding system property. If neither is defined, the Elytron library default applies.
+   * If the resulting management model or system property value is `-1` or `0`, it delegates to the Elytron library defaults <<brute-force-authentication-detection-defaults,listed above>>. Setting a numeric field explicitly to `-1` or `0` in the management model does not trigger a system property check.
 3. If the `brute-force-protection` attribute is undefined on a realm, the system properties are used. If no system properties are defined, the library defaults apply.
 
 NOTE: Changes to the management model brute force protection configuration or system properties require a reload of the server or restart of the affected realm services to take effect.
