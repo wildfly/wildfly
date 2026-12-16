@@ -808,7 +808,7 @@ Let's see some examples assuming we are working on unix systems:
 
 Allow filesystem deployments ending only with `.ear`, `.war`, or `.jar` from a specific
 first level directory `/deployments`. Notice that this excludes any sources under the server home directory,
-including the default deployment scanner directory `$WLY_HOME/standalone/deployments`:
+including the default deployment scanner directory `$JBOSS_HOME/standalone/deployments`:
 
 [source,options="nowrap"]
 ----
@@ -817,7 +817,7 @@ including the default deployment scanner directory `$WLY_HOME/standalone/deploym
 
 [NOTE]
 ====
-The default directory of the deployment scanner can be configured to be outside the server home directory.
+The directory of the deployment scanner can be configured to be outside the server home directory.
 See <<Deployment_Scanner,Deployment Scanner Subsystem>>
 ====
 
@@ -831,7 +831,7 @@ except `.properties` or `.xml` and ignoring any subdirectories:
 ----
 
 Assuming WildFly is installed at `/opt/wildfly`, allow `.ear`, `.war`, and
-`.jar` filesystem deployments from any directory outside WildFly Home server plus sources
+`.jar` filesystem deployments from any directory outside the WildFly installation plus sources
 under its default deployment scanner directory and subdirectories `/opt/wildfly/standalone/deployments`:
 
 [source,options="nowrap"]
