@@ -135,7 +135,8 @@ public class MetricCollector {
         }
         ModelNode result = null;
         try {
-            result = discoveryClient.execute(Operations.createReadResourceOperation(address.toModelNode(), true));
+            // Use a non-recursive read to avoid reading child resources; discovery only needs this resource's model.
+            result = discoveryClient.execute(Operations.createReadResourceOperation(address.toModelNode(), false));
         } catch (RuntimeException e) {
             synchronized (this) {
                 if (resourceMetricsRetryQueue.isPending(pendingResource)) {
