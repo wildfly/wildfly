@@ -17,6 +17,7 @@ import org.jboss.as.ejb3.logging.EjbLogger;
 import org.jboss.ejb.client.EJBModuleIdentifier;
 import org.jboss.msc.service.ServiceName;
 import org.wildfly.clustering.function.Consumer;
+import org.wildfly.clustering.server.Group;
 import org.wildfly.clustering.server.GroupMember;
 import org.wildfly.clustering.server.Registration;
 import org.wildfly.clustering.server.provider.ServiceProviderRegistrar;
@@ -189,21 +190,17 @@ public class DeploymentRepositoryService implements DeploymentRepository, Module
      * @return the group member
      */
     @Override
-    public GroupMember getLocalMember() {
-        return this.registrar.getGroup().getLocalMember();
+    public Group<GroupMember> getGroup() {
+        return this.registrar.getGroup();
     }
 
     // ModuleAvailabilityRegistrarListener interface
 
     @Override
-    public void addListener(final ModuleAvailabilityRegistrarListener listener) {
+    public Registration register(final ModuleAvailabilityRegistrarListener listener) {
         this.listeners.add(listener);
         listener.listenerAdded(this);
-    }
-
-    @Override
-    public void removeListener(final ModuleAvailabilityRegistrarListener listener) {
-        this.listeners.remove(listener);
+        return () -> this.listeners.remove(listener);
     }
 
     // DeploymentRepository interface

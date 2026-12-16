@@ -8,7 +8,7 @@ package org.jboss.as.ejb3.deployment.processors;
 import org.jboss.as.ee.metadata.EJBClientDescriptorMetaData;
 import org.jboss.as.ee.structure.Attachments;
 import org.jboss.as.ejb3.deployment.EjbDeploymentAttachmentKeys;
-import org.jboss.as.ejb3.local.LocalEJBDiscoveryProviderService;
+import org.jboss.as.ejb3.local.LocalEJBDiscoveryProvider;
 import org.jboss.as.ejb3.profile.RemotingProfileService;
 import org.jboss.as.server.deployment.DeploymentPhaseContext;
 import org.jboss.as.server.deployment.DeploymentUnit;
@@ -55,7 +55,7 @@ public final class DiscoveryRegistrationProcessor implements DeploymentUnitProce
         final EJBClientDescriptorMetaData ejbClientDescriptorMetaData = deploymentUnit.getAttachment(Attachments.EJB_CLIENT_METADATA);
         final boolean useLocalReceiver = ejbClientDescriptorMetaData == null || ejbClientDescriptorMetaData.isLocalReceiverExcluded() != Boolean.TRUE;
         // add in local discovery
-        final Supplier<DiscoveryProvider> localDiscoveryProviderSupplier = (useLocalReceiver && !appClient) ? builder.requires(LocalEJBDiscoveryProviderService.SERVICE_NAME) : Functions.constantSupplier(null);
+        final Supplier<DiscoveryProvider> localDiscoveryProviderSupplier = (useLocalReceiver && !appClient) ? builder.requires(LocalEJBDiscoveryProvider.SERVICE_NAME) : Functions.constantSupplier(null);
         final DiscoveryService discoveryService = new DiscoveryService(discoveryConsumer, remotingProfileServiceSupplier, localDiscoveryProviderSupplier);
         // configure a discovery provider based on RemotingEJBDiscoveryProvider
         new RemoteEJBDiscoveryConfigurator().configure(discoveryService.getDiscoveryProviderConsumer(), registryProvider -> {});
