@@ -9,9 +9,9 @@ ifdef::env-github[]
 :warning-caption: :warning:
 endif::[]
 
-Jakarta Concurrency Utilities (JSR 236) were introduced to
+Jakarta Concurrency was introduced to
 ease the task of writing multithreaded applications. Instances
-of these utilities are managed by WildFly, and the related configuration.
+of these utilities are managed by WildFly, according to the related configuration.
 
 [[context-services]]
 == Context Services
@@ -27,29 +27,35 @@ configuration:
 ----
   <context-services>
     <context-service
- name="default"
- jndi-name="java:jboss/ee/concurrency/context/default"
- use-transaction-setup-provider="true" />
+        name="default"
+        jndi-name="java:jboss/ee/concurrency/context/default"
+        use-transaction-setup-provider="true" />
   </context-services>
 ----
 
-The `name` attribute is mandatory, and it's value should be a unique
+The `name` attribute is mandatory, and its value should be a unique
 name within all Context Services.
 
-The `jndi-name` attribute is also mandatory, and defines where in the
+The `jndi-name` attribute is also mandatory, and defines where in
 JNDI the Context Service should be placed.
 
-The optional `use-transaction-setup-provider` attribute has no effect in a server running the current version, it used
-to indicate if the contextual proxies built by the Context Service should suspend transactions in context, when
-invoking the proxy objects, and its value defaulted to true.
+The optional `use-transaction-setup-provider` attribute has no effect in a server running the current version. It was used
+to indicate if the contextual proxies built by the Context Service should suspend transactions in context when
+invoking proxy objects. The current WildFly non-configurable behavior is as if this was set to `true`.
 
-A Context Service configured via the server configuration uses the default ContextServiceDefinition configuration,
-which is cleared = Transaction (equivalent to use-transaction-setup-provider=true, i.e. any tx in the thread is
-suspended before and resumed after), propagated = All Remaining, unchanged = none. ContextService without the default
-ContextServiceDefinition configuration should be defined on the deployment, through its XML descriptor or the
-ContextServiceDefinition annotation.
+A Context Service configured via the server configuration uses the default `ContextServiceDefinition` annotation property values,
+which are:
 
-Management clients, such as the WildFly CLI, may also be used to
+* `cleared` = `Transaction` (equivalent to `use-transaction-setup-provider`=`true`, i.e. any transaction in the thread is
+suspended before and resumed after)
+* `propagated` = `All Remaining`
+* `unchanged` = none.
+
+A Context Service not intended to use the default
+`ContextServiceDefinition` configuration should be defined in the deployment, through its XML descriptor or the
+`ContextServiceDefinition` annotation.
+
+Management clients, such as the WildFly CLI, should be used to
 configure Context Service instances. An example to `add` and `remove`
 one named `other`:
 
@@ -66,41 +72,41 @@ The Managed Thread Factory allows EE applications to create new
 threads. WildFly Managed Thread Factory instances may also, optionally,
 use a Context Service instance to propagate the EE application
 thread's context to the new threads. Instance creation is done through
-the EE subsystem, by editing the subsystem XML configuration:
+the EE subsystem:
 
 [source,xml,options="nowrap"]
 ----
   <managed-thread-factories>
     <managed-thread-factory
- name="default"
- jndi-name="java:jboss/ee/concurrency/factory/default"
- context-service="default"
- priority="1"
- virtual="true" />
+         name="default"
+         jndi-name="java:jboss/ee/concurrency/factory/default"
+         context-service="default"
+         priority="1"
+         virtual="true" />
   </managed-thread-factories>
 ----
 
-The `name` attribute is mandatory, and it's value should be a unique
+The `name` attribute is mandatory, and its value should be a unique
 name within all Managed Thread Factories.
 
-The `jndi-name` attribute is also mandatory, and defines where in the
+The `jndi-name` attribute is also mandatory, and defines where in
 JNDI the Managed Thread Factory should be placed.
 
-The optional `context-service` references an existent Context Service by
-its `name`. If specified then thread created by the factory will
-propagate the invocation context, present when creating the thread.
+The optional `context-service` attribute references an existing Context Service by
+its `name`. If specified, threads created by the factory will
+propagate the invocation context present when creating the thread.
 
-The optional `priority` indicates the priority for new threads created
-by the factory, and defaults to `5`. Please note that virtual threads priority
-is always `5`, thus this attribute value is ignored by virtual threads factories.
+The optional `priority` attribute indicates the priority for new threads created
+by the factory, and defaults to `5`. Please note that a virtual thread's priority
+is always `5`, thus this attribute value is ignored by virtual thread factories.
 
-The optional `virtual` indicates if the factory should create virtual threads,
+The optional `virtual` attribute indicates if the factory should create virtual threads,
 and defaults to `false`. Please note that a factory with this attribute configured
 as `true` only creates virtual threads if the underlying Jakarta Concurrency
 implementation supports Jakarta Concurrency 3.1 or later, and when running on Java SE 21
 or later.
 
-Management clients, such as the WildFly CLI, may also be used to
+Management clients, such as the WildFly CLI, should be used to
 configure Managed Thread Factory instances. An example to `add` and
 `remove` one named `other`:
 
@@ -114,7 +120,7 @@ configure Managed Thread Factory instances. An example to `add` and
 == Managed Executor Services
 
 The Managed Executor Service is the Jakarta Concurrency adaptation of the Java SE
-Executor Service, providing to EE applications the functionality of
+`ExecutorService`, providing to EE applications the functionality of
 asynchronous task execution. WildFly is responsible for managing the
 lifecycle of Managed Executor Service instances, which are specified
 through the EE subsystem XML configuration:
@@ -138,81 +144,82 @@ through the EE subsystem XML configuration:
 </managed-executor-services>
 ----
 
-The `name` attribute is mandatory, and it's value should be a unique
+The `name` attribute is mandatory, and its value should be a unique
 name within all Managed Executor Services.
 
-The `jndi-name` attribute is also mandatory, and defines where in the
+The `jndi-name` attribute is also mandatory, and defines where in
 JNDI the Managed Executor Service should be placed.
 
-The optional `context-service` references an existent Context Service by
-its `name`. If specified then the referenced Context Service will
+The optional `context-service` attribute references an existing Context Service by
+its `name`. If specified, the referenced Context Service will
 capture the invocation context present when submitting a task to the
 executor, which will then be used when executing the task.
 
-The optional `thread-factory` references an existent Managed Thread
+The optional `thread-factory` attribute references an existing Managed Thread
 Factory by its `name`, to handle the creation of internal threads. If
-not specified then a Managed Thread Factory with default configuration
+not specified, a Managed Thread Factory with a default configuration
 will be created and used internally.
 
-The mandatory `core-threads` provides the number of threads to keep in
+The mandatory `core-threads` attribute provides the number of threads to keep in
 the executor's pool, even if they are idle. If this is not defined or
 is set to 0, the core pool size will be calculated based on the number
 of available processors.
 
-The optional `queue-length` indicates the number of tasks that can be
+The optional `queue-length` attribute indicates the number of tasks that can be
 stored in the input queue. The default value is `0`, which means the
 queue capacity is unlimited.
 
-The executor's task queue is based on the values of the attributes
+The executor's task queue behavior is based on the values of the attributes
 `core-threads` and `queue-length`:
 
 * If `queue-length` is `0`, or `queue-length` is
-`Integer.MAX_VALUE (2147483647)` and `core-threads` is `0`, direct
+`Integer.MAX_VALUE` (`2147483647`) and `core-threads` is `0`, a direct
 handoff queuing strategy will be used and a synchronous queue will be
 created.
 * If `queue-length` is `Integer.MAX_VALUE` but `core-threads` is not
 `0`, an unbounded queue will be used.
-* For any other valid value for `queue-length`, a bounded queue wil be
+* For any other valid value for `queue-length`, a bounded queue will be
 created.
 
-The optional `hung-task-threshold` defines a runtime threshold value, in
+The optional `hung-task-threshold` attribute defines a runtime threshold value, in
 milliseconds, for tasks to be considered hung by the executor.
 A value of `0` will never consider tasks to be hung.
 
-The optional `hung-task-termination-period` defines the period, in
+The optional `hung-task-termination-period` attribute defines the period, in
 milliseconds, for attempting the termination of hung tasks, by cancelling
 their execution, and interrupting their executing threads. Please note
 that the termination of a cancelled hung task is not guaranteed.
 A value of `0`, which is the default, deactivates the periodic
 cancellation of hung tasks. Management clients, such as the WildFly CLI,
 may still be used to manually attempt the termination of hung tasks:
+
 [source,options="nowrap"]
 ----
 /subsystem=ee/managed-executor-service=other:terminate-hung-tasks
 ----
 
-The optional `long-running-tasks` is a hint to optimize the execution of
-long running tasks, and defaults to `false`.
+The optional `long-running-tasks` attribute is a hint to optimize the execution of
+long-running tasks, and defaults to `false`.
 
-The optional `max-threads` defines the maximum number of threads
-used by the executor, which defaults to Integer.MAX_VALUE (2147483647).
+The optional `max-threads` attribute defines the maximum number of threads
+used by the executor and defaults to `Integer.MAX_VALUE` (`2147483647`).
 
-The optional `keepalive-time` defines the time, in milliseconds, that an
+The optional `keepalive-time` attribute defines the time, in milliseconds, that an
 internal thread may be idle. The attribute default value is `60000`.
 
-The optional reject-policy defines the policy to use when a task is
+The optional `reject-policy` attribute defines the policy to use when a task is
 rejected by the executor. The attribute value may be the default
 `ABORT`, which means an exception should be thrown, or `RETRY_ABORT`,
 which means the executor will try to submit it once more, before
 throwing an exception.
 
-The optional `virtual` indicates if the executor should use virtual threads,
+The optional `virtual` attribute indicates if the executor should use virtual threads,
 and defaults to `false`. Please note that an executor with this attribute
 configured as `true` only uses virtual threads if the underlying Jakarta
 Concurrency implementation supports Jakarta Concurrency 3.1 or later, and when
 running on Java SE 21 or later.
 
-Management clients, such as the WildFly CLI, may also be used to
+Management clients, such as the WildFly CLI, should be used to
 configure Managed Executor Service instances. An example to `add` and
 `remove` one named `other`:
 
@@ -226,10 +233,10 @@ configure Managed Executor Service instances. An example to `add` and
 == Managed Scheduled Executor Services
 
 The Managed Scheduled Executor Service is the Jakarta Concurrency adaptation of the Java
-SE Scheduled Executor Service, providing to EE applications the
-functionality of scheduling task execution. WildFly is responsible to
-manage the lifecycle of Managed Scheduled Executor Service instances,
-which are specified through the EE subsystem XML configuration:
+SE `ScheduledExecutorService`, providing to EE applications the
+functionality of scheduling task execution. WildFly is responsible for
+managing the lifecycle of Managed Scheduled Executor Service instances,
+which are specified through the EE subsystem configuration:
 
 [source,xml,options="nowrap"]
 ----
@@ -250,28 +257,28 @@ which are specified through the EE subsystem XML configuration:
 The `name` attribute is mandatory, and it's value should be a unique
 name within all Managed Scheduled Executor Services.
 
-The `jndi-name` attribute is also mandatory, and defines where in the
+The `jndi-name` attribute is also mandatory, and defines where in
 JNDI the Managed Scheduled Executor Service should be placed.
 
-The optional `context-service` references an existent Context Service by
-its `name`. If specified then the referenced Context Service will
+The optional `context-service` attribute references an existing Context Service by
+its `name`. If specified, the referenced Context Service will
 capture the invocation context present when submitting a task to the
 executor, which will then be used when executing the task.
 
-The optional `thread-factory` references an existent Managed Thread
+The optional `thread-factory` attribute references an existing Managed Thread
 Factory by its `name`, to handle the creation of internal threads. If
 not specified then a Managed Thread Factory with default configuration
 will be created and used internally.
 
-The mandatory `core-threads` provides the number of threads to keep in
+The mandatory `core-threads` attribute provides the number of threads to keep in
 the executor's pool, even if they are idle. A value of `0` means there
 is no limit.
 
-The optional `hung-task-threshold` defines a runtime threshold value, in
+The optional `hung-task-threshold` attribute defines a runtime threshold value, in
 milliseconds, for tasks to be considered hung by the executor.
 A value of `0` will never consider tasks to be hung.
 
-The optional `hung-task-termination-period` defines the period, in
+The optional `hung-task-termination-period` attribute defines the period, in
 milliseconds, for attempting the termination of hung tasks, by cancelling
 their execution, and interrupting their executing threads. Please note
 that the termination of a cancelled hung task is not guaranteed.
@@ -283,25 +290,25 @@ may still be used to manually attempt the termination of hung tasks:
 /subsystem=ee/managed-scheduled-executor-service=other:terminate-hung-tasks
 ----
 
-The optional `long-running-tasks` is a hint to optimize the execution of
-long running tasks, and defaults to `false`.
+The optional `long-running-tasks` attribute is a hint to optimize the execution of
+long-running tasks, and defaults to `false`.
 
-The optional `keepalive-time` defines the time, in milliseconds, that an
+The optional `keepalive-time` attribute defines the time, in milliseconds, that an
 internal thread may be idle. The attribute default value is `60000`.
 
-The optional reject-policy defines the policy to use when a task is
+The optional `reject-policy` attribute defines the policy to use when a task is
 rejected by the executor. The attribute value may be the default
 `ABORT`, which means an exception should be thrown, or `RETRY_ABORT`,
 which means the executor will try to submit it once more, before
 throwing an exception.
 
-The optional `virtual` indicates if the executor should use virtual threads,
+The optional `virtual` attribute indicates if the executor should use virtual threads,
 and defaults to `false`. Please note that an executor with this attribute
 configured as `true` only uses virtual threads if the underlying Jakarta
 Concurrency implementation supports Jakarta Concurrency 3.1 or later, and when
 running on Java SE 21 or later.
 
-Management clients, such as the WildFly CLI, may also be used to
+Management clients, such as the WildFly CLI, should be used to
 configure Managed Scheduled Executor Service instances. An example to
 `add` and `remove` one named `other`:
 
