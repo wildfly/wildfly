@@ -66,7 +66,10 @@ public class ResteasyAttributeTestCase {
             Map.entry(ModelType.OBJECT, String.class)
     );
 
-    private static final Set<String> IGNORED_ATTRIBUTES = Set.of("tracing-type", "tracing-threshold", "resteasy-patchfilter-disabled", "resteasy-original-webapplicationexception-behavior");
+    private static final Set<String> IGNORED_ATTRIBUTES = Set.of("tracing-type", "tracing-threshold",
+            "resteasy-patchfilter-disabled", "resteasy-original-webapplicationexception-behavior",
+            // Overridden by a context parameter in web.xml, see testWebXmlOverridesModel()
+            JaxrsConstants.RESTEASY_MEDIA_TYPE_PARAM_MAPPING);
     private static Client jaxrsClient;
 
     @ArquillianResource
@@ -238,6 +241,21 @@ public class ResteasyAttributeTestCase {
             }
             testAttribute(target, attribute);
         }
+    }
+
+    /**
+     * Verify that a context parameter defined by the deployment takes precedence over the management model. The
+     * deployment defines {@code resteasy.media.type.param.mapping} in its web.xml, while the management model sets
+     * the {@code resteasy-media-type-param-mapping} attribute to a different value.
+     */
+    @Test
+    public void testWebXmlOverridesModel() {
+        final WebTarget target = jaxrsClient.target(url.toString() + "myjaxrs/attribute");
+        final Response response = target.path(changeHyphensToDots(JaxrsConstants.RESTEASY_MEDIA_TYPE_PARAM_MAPPING))
+                .request().get();
+        Assert.assertEquals(200, response.getStatus());
+        Assert.assertEquals("Expected the web.xml context parameter to override the management model",
+                RESTEASY_MEDIA_TYPE_PARAM_MAPPING_CONTEXT_VALUE, response.readEntity(String.class));
     }
 
     /**
