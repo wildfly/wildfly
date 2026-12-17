@@ -4,18 +4,16 @@
  */
 package org.jboss.as.test.integration.ee.suspend;
 
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.NAME;
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.OP;
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.READ_ATTRIBUTE_OPERATION;
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.RESULT;
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.SUSPEND_STATE;
 import static org.jboss.as.test.shared.PermissionUtils.createPermissionsXmlAsset;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.SocketPermission;
 import java.net.URL;
+import java.time.Duration;
+import java.time.Instant;
 import java.io.FilePermission;
+import java.util.Objects;
 import java.util.PropertyPermission;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -27,12 +25,10 @@ import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.client.ModelControllerClient;
-import org.jboss.as.controller.client.helpers.Operations;
-import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
 import org.jboss.as.test.integration.common.HttpRequest;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TestSuiteEnvironment;
-import org.jboss.dmr.ModelNode;
+import org.jboss.as.test.shared.TimeoutUtil;
 import org.jboss.logging.Logger;
 import org.jboss.remoting3.security.RemotingPermission;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
@@ -48,8 +44,8 @@ import org.junit.runner.RunWith;
 @RunWith(Arquillian.class)
 public class EEConcurrencySuspendTestCase {
 
-    protected static Logger log = Logger.getLogger(EEConcurrencySuspendTestCase.class);
-
+    protected static final Logger log = Logger.getLogger(EEConcurrencySuspendTestCase.class);
+    private static final Duration SUSPEND_STATE_CHANGE_DURATION = TimeoutUtil.adjust(Duration.ofSeconds(10));
 
     @ArquillianResource
     private ManagementClient managementClient;
@@ -59,7 +55,7 @@ public class EEConcurrencySuspendTestCase {
 
         WebArchive war = ShrinkWrap.create(WebArchive.class, "ee-suspend.war");
         war.addPackage(EEConcurrencySuspendTestCase.class.getPackage());
-        war.addPackage(HttpRequest.class.getPackage());
+        war.addPackage(HttpRequest.class.getPackage()).addPackage(ServerOperation.class.getPackage());
         war.addClass(TestSuiteEnvironment.class);
         war.addAsResource(new StringAsset("Dependencies: org.jboss.dmr, org.jboss.as.controller, org.jboss.remoting \n"), "META-INF/MANIFEST.MF");
         war.addAsManifestResource(createPermissionsXmlAsset(
@@ -93,23 +89,13 @@ public class EEConcurrencySuspendTestCase {
 
             Assert.assertEquals(ShutdownServlet.TEXT, result.get());
 
-            ModelNode op = new ModelNode();
-            op.get(ModelDescriptionConstants.OP).set("suspend");
-            execute(managementClient.getControllerClient(), op);
+            ServerOperation.SUSPEND_NO_WAIT.execute(this.managementClient);
 
-            op = new ModelNode();
-            op.get(OP).set(READ_ATTRIBUTE_OPERATION);
-            op.get(NAME).set(SUSPEND_STATE);
-
-            waitUntilSuspendStateResult(op, "SUSPENDING");
+            waitUntilSuspendStateResult("SUSPENDING");
 
             ShutdownServlet.requestLatch.countDown();
 
-            op = new ModelNode();
-            op.get(OP).set(READ_ATTRIBUTE_OPERATION);
-            op.get(NAME).set(SUSPEND_STATE);
-
-            waitUntilSuspendStateResult(op, "SUSPENDED");
+            waitUntilSuspendStateResult("SUSPENDED");
 
             //server is now suspended,check we get 503 http status code
             final HttpURLConnection conn = (HttpURLConnection) new URL(address).openConnection();
@@ -128,42 +114,20 @@ public class EEConcurrencySuspendTestCase {
 
             if (suspended){
                 //if suspended, test if it is resumed
-                ModelNode op = new ModelNode();
-                op.get(ModelDescriptionConstants.OP).set("resume");
-                execute(managementClient.getControllerClient(), op);
+                ServerOperation.RESUME.execute(this.managementClient);
 
-                op = new ModelNode();
-                op.get(OP).set(READ_ATTRIBUTE_OPERATION);
-                op.get(NAME).set(SUSPEND_STATE);
-
-                Assert.assertEquals("server-state is not <RUNNING> after resume operation. ", "RUNNING", executeForStringResult(managementClient.getControllerClient(), op));
+                Assert.assertEquals("server-state is not <RUNNING> after resume operation. ", "RUNNING", ServerOperation.READ_SUSPEND_STATE.execute(this.managementClient).asStringOrNull());
             }
         }
     }
 
-    private void waitUntilSuspendStateResult(ModelNode op, String expectedResult) throws IOException, InterruptedException {
-        final long deadline = System.currentTimeMillis() + 4000;
-        while (true) {
-            String result = executeForStringResult(managementClient.getControllerClient(), op);
-            if (result.equals(expectedResult)) {
-                break;
-            }
-            if (System.currentTimeMillis() > deadline) {
-                Assert.fail("Server suspend-state is not in " + expectedResult + " after " + deadline + " milliseconds.");
-            }
-            TimeUnit.MILLISECONDS.sleep(500);
+    private void waitUntilSuspendStateResult(String expectedResult) throws IOException, InterruptedException {
+        Instant deadline = Instant.now().plus(SUSPEND_STATE_CHANGE_DURATION);
+        String result = null;
+        while (!Objects.equals(expectedResult, result) && Instant.now().isBefore(deadline)) {
+            result = ServerOperation.READ_SUSPEND_STATE.execute(this.managementClient).asStringOrNull();
+            TimeUnit.MILLISECONDS.sleep(100);
         }
-    }
-
-    static ModelNode execute(final ModelControllerClient client, final ModelNode op) throws IOException {
-        ModelNode result = client.execute(op);
-        if (!Operations.isSuccessfulOutcome(result)) {
-            Assert.fail(Operations.getFailureDescription(result).asString());
-        }
-        return result;
-    }
-
-    static String executeForStringResult(final ModelControllerClient client, final ModelNode op) throws IOException {
-        return execute(client,op).get(RESULT).asString();
+        Assert.assertEquals(expectedResult, result);
     }
 }
