@@ -54,6 +54,8 @@ import io.opentelemetry.sdk.logs.export.LogRecordExporter;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SpanProcessor;
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
+import io.opentelemetry.sdk.trace.export.SpanExporter;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
 import org.junit.Test;
 import org.wildfly.extension.opentelemetry.api.WildFlyOpenTelemetryConfig;
@@ -70,7 +72,8 @@ public class OpenTelemetryServiceTestCase {
         ClassLoader deploymentClassLoader = Thread.currentThread().getContextClassLoader();
         Tracer tracer = router.getTracerProvider().tracerBuilder("connector").build();
         CountingTracerProvider tracerProvider = new CountingTracerProvider(
-                SdkTracerProvider.builder().setSampler(Sampler.alwaysOn()).build());
+                SdkTracerProvider.builder().setSampler(Sampler.alwaysOn())
+                        .addSpanProcessor(SimpleSpanProcessor.create(SpanExporter.noop())).build());
         CountingOpenTelemetry deploymentTelemetry = new CountingOpenTelemetry(tracerProvider);
         router.register(deploymentClassLoader, deploymentTelemetry);
 
