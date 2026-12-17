@@ -17,6 +17,7 @@ import org.jboss.logging.Logger;
 import org.jboss.logging.annotations.LogMessage;
 import org.jboss.logging.annotations.Message;
 import org.jboss.logging.annotations.MessageLogger;
+import org.jboss.msc.service.StartException;
 
 /**
  *
@@ -61,5 +62,8 @@ public interface ElytronOidcLogger extends BasicLogger {
 
     @Message(id = 9, value = "Oidc attribute '%s' is not supported with the current stability level.")
     DeploymentUnitProcessingException unsupportedAttribute(String attributeName);
+
+    @Message(id = 10, value = "No OpenID Connect configuration is available for secure deployment '%s'")
+    StartException noConfigurationForSecureDeployment(String secureDeploymentName);
 
 }
