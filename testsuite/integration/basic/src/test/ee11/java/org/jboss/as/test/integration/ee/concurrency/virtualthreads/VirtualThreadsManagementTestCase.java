@@ -76,7 +76,7 @@ public class VirtualThreadsManagementTestCase {
         // Uses reflection to check if a thread is virtual, allowing compilation in earlier Java runtimes that
         // don't support virtual threads, but please note that a Java runtime that supports virtual threads
         // (JDK 21 or later) is assumed and required to run the tests. All ReflectiveOperationException, including
-        // NoSuchMethodError, are thus unexpected and re-thrown.
+        // NoSuchMethodException, are thus unexpected and re-thrown.
         try {
             Method method = Thread.class.getMethod("isVirtual");
             return (boolean) method.invoke(thread);
