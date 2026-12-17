@@ -5,7 +5,7 @@
 
 package org.jboss.as.test.integration.ejb.remote.client.api.tx;
 
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.OP;
+import java.time.Duration;
 
 import jakarta.transaction.UserTransaction;
 
@@ -15,9 +15,10 @@ import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.arquillian.container.ManagementClient;
+import org.jboss.as.server.suspend.SuspensionStateProvider;
 import org.jboss.as.test.integration.ejb.remote.common.EJBManagementUtil;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.ejb.client.EJBClient;
 import org.jboss.ejb.client.StatelessEJBLocator;
 import org.jboss.logging.Logger;
@@ -43,9 +44,9 @@ public class EJBClientUserTransactionTestCase {
     private static final String APP_NAME = "ejb-remote-client-api-usertx-test";
 
     private static final String MODULE_NAME = "ejb";
+    private static final Duration SUSPEND_TIMEOUT = TimeoutUtil.adjust(Duration.ofSeconds(30));
 
     private static String nodeName;
-
     @ArquillianResource
     private ManagementClient managementClient;
 
@@ -264,11 +265,11 @@ public class EJBClientUserTransactionTestCase {
             // invoke the bean
             cmtRemoteBean.mandatoryTxOp();
 
-            ModelNode op = new ModelNode();
-            op.get(OP).set("suspend");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.SUSPEND_NO_WAIT.execute(this.managementClient);
 
             userTransaction.commit();
+
+            ServerOperation.await(this.managementClient, SuspensionStateProvider.State.SUSPENDED, SUSPEND_TIMEOUT);
         } catch (Exception e) {
             try {
                 userTransaction.rollback();
@@ -276,9 +277,7 @@ public class EJBClientUserTransactionTestCase {
             throw e;
         } finally {
             // resume server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
         }
 
         try {
@@ -300,18 +299,14 @@ public class EJBClientUserTransactionTestCase {
             }
 
             // suspend server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("suspend");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.SUSPEND_NO_WAIT.execute(this.managementClient);
 
             // can continue invoking bean with current transaction
             cmtRemoteBean.mandatoryTxOp();
         } catch (Exception e) {
             e.printStackTrace();
             // resume server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
             throw e;
         } finally {
             // rollback current transaction
@@ -329,10 +324,10 @@ public class EJBClientUserTransactionTestCase {
             userTransaction.rollback();
         }
 
+        ServerOperation.await(this.managementClient, SuspensionStateProvider.State.SUSPENDED, SUSPEND_TIMEOUT);
+
         // resume server
-        ModelNode op = new ModelNode();
-        op.get(OP).set("resume");
-        managementClient.getControllerClient().execute(op);
+        ServerOperation.RESUME.execute(this.managementClient);
 
         try {
             // begin a transaction, and make sure that the server now works normally

@@ -5,12 +5,10 @@
 
 package org.jboss.as.test.integration.ejb.remote.client.api.tx;
 
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.OP;
-
 import java.io.File;
+import java.time.Duration;
 
 import jakarta.transaction.TransactionManager;
-import jakarta.transaction.TransactionSynchronizationRegistry;
 
 import com.arjuna.ats.internal.jbossatx.jta.jca.XATerminator;
 import com.arjuna.ats.internal.jta.transaction.arjunacore.TransactionManagerImple;
@@ -23,24 +21,22 @@ import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.arquillian.container.ManagementClient;
+import org.jboss.as.server.suspend.SuspensionStateProvider;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.ejb.client.EJBClient;
 import org.jboss.ejb.client.StatelessEJBLocator;
-import org.jboss.logging.Logger;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.EnterpriseArchive;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.jboss.tm.XAResourceRecovery;
 import org.jboss.tm.XAResourceRecoveryRegistry;
-
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.wildfly.transaction.client.ContextTransactionManager;
-import org.wildfly.transaction.client.ContextTransactionSynchronizationRegistry;
 import org.wildfly.transaction.client.LocalTransactionContext;
 import org.wildfly.transaction.client.provider.jboss.JBossLocalTransactionProvider;
 
@@ -53,15 +49,12 @@ import org.wildfly.transaction.client.provider.jboss.JBossLocalTransactionProvid
 @ServerSetup(GracefulTxnShutdownSetup.class)
 public class EJBClientXidTransactionTestCase {
 
-    private static final Logger logger = Logger.getLogger(EJBClientXidTransactionTestCase.class);
-
     private static final String APP_NAME = "ejb-remote-client-api-xidtx-test";
 
     private static final String MODULE_NAME = "ejb";
+    private static final Duration SUSPEND_TIMEOUT = TimeoutUtil.adjust(Duration.ofSeconds(30));
 
     private static TransactionManager txManager;
-
-    private static TransactionSynchronizationRegistry txSyncRegistry;
 
     @ArquillianResource
     private ManagementClient managementClient;
@@ -112,7 +105,6 @@ public class EJBClientXidTransactionTestCase {
         builder.setXARecoveryLogDirRelativeToPath(new File("target").toPath());
         LocalTransactionContext.getContextManager().setGlobalDefault(new LocalTransactionContext(builder.build()));
         txManager = ContextTransactionManager.getInstance();
-        txSyncRegistry = ContextTransactionSynchronizationRegistry.getInstance();
         // setup the tx manager and tx sync registry
     }
 
@@ -289,11 +281,11 @@ public class EJBClientXidTransactionTestCase {
             // invoke the bean
             cmtRemoteBean.mandatoryTxOp();
 
-            ModelNode op = new ModelNode();
-            op.get(OP).set("suspend");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.SUSPEND_NO_WAIT.execute(this.managementClient);
 
             txManager.commit();
+
+            ServerOperation.await(this.managementClient, SuspensionStateProvider.State.SUSPENDED, SUSPEND_TIMEOUT);
         } catch (Exception e) {
             try {
                 txManager.rollback();
@@ -301,9 +293,7 @@ public class EJBClientXidTransactionTestCase {
             throw e;
         } finally {
             // resume server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
         }
 
         try {
@@ -325,18 +315,14 @@ public class EJBClientXidTransactionTestCase {
             }
 
             // suspend server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("suspend");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.SUSPEND_NO_WAIT.execute(this.managementClient);
 
             // can continue invoking bean with current transaction
             cmtRemoteBean.mandatoryTxOp();
         } catch (Exception e) {
             e.printStackTrace();
             // resume server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
             throw e;
         } finally {
             // rollback current transaction
@@ -354,10 +340,10 @@ public class EJBClientXidTransactionTestCase {
             txManager.rollback();
         }
 
+        ServerOperation.await(this.managementClient, SuspensionStateProvider.State.SUSPENDED, SUSPEND_TIMEOUT);
+
         // resume server
-        ModelNode op = new ModelNode();
-        op.get(OP).set("resume");
-        managementClient.getControllerClient().execute(op);
+        ServerOperation.RESUME.execute(this.managementClient);
 
         try {
             // begin a transaction, and make sure that the server now works normally
