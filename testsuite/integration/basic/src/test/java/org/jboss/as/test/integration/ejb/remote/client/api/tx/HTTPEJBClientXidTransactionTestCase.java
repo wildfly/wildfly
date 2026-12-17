@@ -5,8 +5,6 @@
 
 package org.jboss.as.test.integration.ejb.remote.client.api.tx;
 
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.OP;
-
 import java.io.File;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -17,19 +15,17 @@ import com.arjuna.ats.internal.jta.transaction.arjunacore.TransactionSynchroniza
 import com.arjuna.ats.jta.common.JTAEnvironmentBean;
 import com.arjuna.ats.jta.common.jtaPropertyManager;
 import jakarta.transaction.TransactionManager;
-import jakarta.transaction.TransactionSynchronizationRegistry;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.arquillian.container.ManagementClient;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.ejb.client.Affinity;
 import org.jboss.ejb.client.EJBClient;
 import org.jboss.ejb.client.StatelessEJBLocator;
-import org.jboss.logging.Logger;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.EnterpriseArchive;
@@ -45,7 +41,6 @@ import org.wildfly.security.auth.client.AuthenticationConfiguration;
 import org.wildfly.security.auth.client.AuthenticationContext;
 import org.wildfly.security.auth.client.MatchRule;
 import org.wildfly.transaction.client.ContextTransactionManager;
-import org.wildfly.transaction.client.ContextTransactionSynchronizationRegistry;
 import org.wildfly.transaction.client.LocalTransactionContext;
 import org.wildfly.transaction.client.provider.jboss.JBossLocalTransactionProvider;
 
@@ -58,15 +53,11 @@ import org.wildfly.transaction.client.provider.jboss.JBossLocalTransactionProvid
 @ServerSetup({GracefulTxnShutdownSetup.class})
 public class HTTPEJBClientXidTransactionTestCase {
 
-    private static final Logger logger = Logger.getLogger(HTTPEJBClientXidTransactionTestCase.class);
-
     private static final String APP_NAME = "ejb-remote-client-api-xidtx-test";
 
     private static final String MODULE_NAME = "ejb";
 
     private static TransactionManager txManager;
-
-    private static TransactionSynchronizationRegistry txSyncRegistry;
 
     @ArquillianResource
     private ManagementClient managementClient;
@@ -124,7 +115,6 @@ public class HTTPEJBClientXidTransactionTestCase {
         builder.setXARecoveryLogDirRelativeToPath(new File("target").toPath());
         LocalTransactionContext.getContextManager().setGlobalDefault(new LocalTransactionContext(builder.build()));
         txManager = ContextTransactionManager.getInstance();
-        txSyncRegistry = ContextTransactionSynchronizationRegistry.getInstance();
         // setup the tx manager and tx sync registry
 
 
@@ -312,9 +302,7 @@ public class HTTPEJBClientXidTransactionTestCase {
             // invoke the bean
             cmtRemoteBean.mandatoryTxOp();
 
-            ModelNode op = new ModelNode();
-            op.get(OP).set("suspend");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.SUSPEND.execute(this.managementClient);
 
             txManager.commit();
         } catch (Exception e) {
@@ -325,9 +313,7 @@ public class HTTPEJBClientXidTransactionTestCase {
             throw e;
         } finally {
             // resume server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
         }
 
         try {
@@ -349,9 +335,7 @@ public class HTTPEJBClientXidTransactionTestCase {
             }
 
             // suspend server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("suspend");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.SUSPEND.execute(this.managementClient);
 
             // FIXME check with remoting team why this transaction is not recognized as active in EJBSuspendHandlerService
             // can continue invoking bean with current transaction
@@ -359,9 +343,7 @@ public class HTTPEJBClientXidTransactionTestCase {
         } catch (Exception e) {
             e.printStackTrace();
             // resume server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
             throw e;
         } finally {
             // rollback current transaction
@@ -380,9 +362,7 @@ public class HTTPEJBClientXidTransactionTestCase {
         }
 
         // resume server
-        ModelNode op = new ModelNode();
-        op.get(OP).set("resume");
-        managementClient.getControllerClient().execute(op);
+        ServerOperation.RESUME.execute(this.managementClient);
 
         try {
             // begin a transaction, and make sure that the server now works normally

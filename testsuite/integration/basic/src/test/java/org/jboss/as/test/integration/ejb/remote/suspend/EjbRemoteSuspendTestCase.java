@@ -17,9 +17,8 @@ import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.junit.InSequence;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
@@ -66,10 +65,7 @@ public class EjbRemoteSuspendTestCase {
         String echo = localEcho.echo(message);
         Assert.assertEquals(message, echo);
 
-
-        ModelNode op = new ModelNode();
-        op.get(ModelDescriptionConstants.OP).set("suspend");
-        managementClient.getControllerClient().execute(op);
+        ServerOperation.SUSPEND.execute(this.managementClient);
 
         try {
             long fin = System.currentTimeMillis() + TimeoutUtil.adjust(5000);
@@ -85,9 +81,7 @@ public class EjbRemoteSuspendTestCase {
             Assert.fail(e.getMessage() + " thrown but NoSuchEJBException was expected");
         }
         finally {
-            op = new ModelNode();
-            op.get(ModelDescriptionConstants.OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
             //we need to make sure the module availbility message has been recieved
             //(this is why we have InSequence, so avoid two sleep() calls)
             //otherwise the test might fail intermittently if the message has not been recieved when the
@@ -116,9 +110,7 @@ public class EjbRemoteSuspendTestCase {
     @InSequence(2)
     public void testStatefulEjbCreationRejected() throws Exception {
 
-        ModelNode op = new ModelNode();
-        op.get(ModelDescriptionConstants.OP).set("suspend");
-        managementClient.getControllerClient().execute(op);
+        ServerOperation.SUSPEND.execute(this.managementClient);
 
         try {
             long fin = System.currentTimeMillis() + TimeoutUtil.adjust(5000);
@@ -131,9 +123,7 @@ public class EjbRemoteSuspendTestCase {
         } catch (NamingException expected) {
 
         } finally {
-            op = new ModelNode();
-            op.get(ModelDescriptionConstants.OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
         }
     }
 }

@@ -11,8 +11,6 @@ import static org.jboss.as.controller.client.helpers.ClientConstants.READ_RESOUR
 import static org.jboss.as.controller.client.helpers.ClientConstants.RECURSIVE;
 import static org.jboss.as.controller.client.helpers.ClientConstants.STATUS;
 import static org.jboss.as.controller.client.helpers.ClientConstants.SUCCESS;
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.OP;
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.OP_ADDR;
 import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.RESULT;
 import static org.jboss.as.test.integration.management.util.ModelUtil.createOpNode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,10 +23,13 @@ import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.container.test.api.TargetsContainer;
 import org.jboss.arquillian.junit5.ArquillianExtension;
+import org.jboss.as.arquillian.api.ContainerResource;
 import org.jboss.as.arquillian.api.ServerSetup;
+import org.jboss.as.arquillian.container.ManagementClient;
 import org.jboss.as.controller.client.ModelControllerClient;
 import org.jboss.as.test.clustering.cluster.AbstractClusteringTestCase;
 import org.jboss.as.test.shared.ManagementServerSetupTask;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.ServerReload;
 import org.jboss.as.test.shared.TestSuiteEnvironment;
 import org.jboss.dmr.ModelNode;
@@ -51,6 +52,9 @@ public class ModClusterLifecycleTestCase extends AbstractClusteringTestCase {
     private static final String MODULE_NAME = ModClusterLifecycleTestCase.class.getSimpleName();
     private static final String DEPLOYMENT_NAME = MODULE_NAME + ".war";
     private static final long STATUS_REFRESH_TIMEOUT = 30_000;
+
+    @ContainerResource(NODE_1)
+    private ManagementClient client;
 
     @Deployment(name = DEPLOYMENT_1, testable = false, managed = false)
     @TargetsContainer(NODE_1)
@@ -96,7 +100,7 @@ public class ModClusterLifecycleTestCase extends AbstractClusteringTestCase {
             assertContextStatus(ModClusterContextStatus.STOPPED);
         } finally {
             // n.b. the server is still running suspended - we need to resume it back to normal state for the next test
-            resume();
+            ServerOperation.RESUME.execute(this.client);
             deployer.undeploy(DEPLOYMENT_1);
         }
     }
@@ -107,11 +111,11 @@ public class ModClusterLifecycleTestCase extends AbstractClusteringTestCase {
         try {
             assertContextStatus(ModClusterContextStatus.ENABLED);
 
-            suspend();
+            ServerOperation.SUSPEND.execute(this.client);
             try {
                 assertContextStatus(ModClusterContextStatus.STOPPED);
             } finally {
-                resume();
+                ServerOperation.RESUME.execute(this.client);
             }
             assertContextStatus(ModClusterContextStatus.ENABLED);
         } finally {
@@ -151,28 +155,6 @@ public class ModClusterLifecycleTestCase extends AbstractClusteringTestCase {
         op.get(RECURSIVE).set(true);
         op.get(INCLUDE_RUNTIME).set(true);
         return op;
-    }
-
-    private void suspend() throws Exception {
-        ModelNode op = new ModelNode();
-        op.get(OP).set("suspend");
-        op.get(OP_ADDR).setEmptyList();
-
-        try (ModelControllerClient client = TestSuiteEnvironment.getModelControllerClient()) {
-            ModelNode result = client.execute(op);
-            assertEquals(SUCCESS, result.get(OUTCOME).asString(), "Suspend operation failed: " + result);
-        }
-    }
-
-    private void resume() throws Exception {
-        ModelNode op = new ModelNode();
-        op.get(OP).set("resume");
-        op.get(OP_ADDR).setEmptyList();
-
-        try (ModelControllerClient client = TestSuiteEnvironment.getModelControllerClient()) {
-            ModelNode result = client.execute(op);
-            assertEquals(SUCCESS, result.get(OUTCOME).asString(), "Resume operation failed: " + result);
-        }
     }
 
     private static ModelControllerClient createLBClient() {
