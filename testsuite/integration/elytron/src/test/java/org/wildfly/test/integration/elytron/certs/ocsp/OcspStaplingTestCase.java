@@ -15,6 +15,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
@@ -240,13 +241,22 @@ public class OcspStaplingTestCase extends CommonBase {
                     }
                     ServerReload.executeReloadAndWaitForCompletion(modelControllerClient);
                 } finally {
-                    if (ocspServer != null) {
-                        ocspServer.stop();
-                        ocspServer = null;
+                    try {
+                        if (ocspServer != null) {
+                            ocspServer.stop();
+                            ocspServer = null;
+                        }
+                    } finally {
+                        try {
+                            Files.deleteIfExists(GOOD_FILE.toPath());
+                        } finally {
+                            try {
+                                Files.deleteIfExists(REVOKED_FILE.toPath());
+                            } finally {
+                                Files.deleteIfExists(WORKING_DIR.toPath());
+                            }
+                        }
                     }
-                    GOOD_FILE.delete();
-                    REVOKED_FILE.delete();
-                    WORKING_DIR.delete();
                 }
             }
         }
