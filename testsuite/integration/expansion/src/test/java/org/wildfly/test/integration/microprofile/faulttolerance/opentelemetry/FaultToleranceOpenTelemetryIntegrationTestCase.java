@@ -85,7 +85,7 @@ public class FaultToleranceOpenTelemetryIntegrationTestCase {
             // OpenTelemetry 1.67 adds service.instance.id (Prometheus "instance"), changing series order.
             // Micrometer exports the same names with zero-valued outcomes, so select the native scope and method explicitly.
             List<PrometheusMetric> timeoutServiceMetrics = metrics.stream()
-                    .filter(metric -> "io.smallrye.opentelemetry".equals(metric.getTags().get("otel_scope_name")))
+                    .filter(metric -> "org.wildfly.extension.opentelemetry".equals(metric.getTags().get("otel_scope_name")))
                     .filter(metric -> (TimeoutService.class.getName() + ".alwaysTimeout").equals(metric.getTags().get("method")))
                     .toList();
             Optional<PrometheusMetric> prometheusMetric;
