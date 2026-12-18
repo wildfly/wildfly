@@ -47,6 +47,8 @@ public class ManagedCreateLdapServer extends AnnotationLiteral<CreateLdapServer>
 
     /** The service principal, used by GSSAPI. */
     private String[] saslRealms;
+    /** The X509 certificate trust managers used */
+    private Class<?>[] trustManagers;
 
     // Constructors ----------------------------------------------------------
 
@@ -70,6 +72,7 @@ public class ManagedCreateLdapServer extends AnnotationLiteral<CreateLdapServer>
         saslHost = createLdapServer.saslHost();
         saslPrincipal = createLdapServer.saslPrincipal();
         saslRealms = createLdapServer.saslRealms();
+        trustManagers = createLdapServer.trustManagers();
     }
 
     // Public methods --------------------------------------------------------
@@ -196,6 +199,11 @@ public class ManagedCreateLdapServer extends AnnotationLiteral<CreateLdapServer>
         return saslRealms;
     }
 
+    @Override
+    public Class<?>[] trustManagers() {
+        return trustManagers;
+    }
+
     /**
      * Set the name.
      *
@@ -311,6 +319,15 @@ public class ManagedCreateLdapServer extends AnnotationLiteral<CreateLdapServer>
      */
     public void setSaslPrincipal(String saslPrincipal) {
         this.saslPrincipal = saslPrincipal;
+    }
+
+    /**
+     * Set the trustManagers.
+     *
+     * @param trustManagers The trustManagers to set.
+     */
+    public void setTrustManagers(Class<?>[] trustManagers) {
+        this.trustManagers = trustManagers;
     }
 
 
