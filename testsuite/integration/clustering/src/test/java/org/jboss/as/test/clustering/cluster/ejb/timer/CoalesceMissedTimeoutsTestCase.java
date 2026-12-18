@@ -46,6 +46,7 @@ import org.jboss.as.test.clustering.cluster.ejb.timer.servlet.AbstractTimerServl
 import org.jboss.as.test.clustering.cluster.ejb.timer.servlet.BurstTimerServlet;
 import org.jboss.as.test.clustering.ejb.EJBDirectory;
 import org.jboss.as.test.http.util.TestHttpClientUtils;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
 import org.jboss.dmr.ModelNode;
 import org.jboss.shrinkwrap.api.Archive;
@@ -90,12 +91,12 @@ public class CoalesceMissedTimeoutsTestCase extends AbstractClusteringTestCase {
                 assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
             }
 
-            suspend(managementClient);
+            ServerOperation.SUSPEND.execute(managementClient);
 
             // After 10 seconds all timeouts should have elapsed
             TimeUnit.SECONDS.sleep(BurstPersistentTimerBean.START_DURATION.plus(BurstPersistentTimerBean.BURST_DURATION).getSeconds());
 
-            resume(managementClient);
+            ServerOperation.RESUME.execute(managementClient);
 
             TimeUnit.SECONDS.sleep(GRACE_PERIOD.getSeconds());
 

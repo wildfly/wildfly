@@ -72,7 +72,7 @@ public class InfinispanEjbClientServicesProvider implements EjbClientServicesPro
      * template as the configured cache. This mirrors the handling of the client mappings registry.
      */
     @Override
-    public ServiceInstaller getModuleProviderRegistrarServiceInstaller(ServiceName name) {
-        return ServiceInstaller.BlockingBuilder.of(this.configuration.getServiceDependency(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR)).provides(name).build();
+    public Iterable<ServiceInstaller> getModuleProviderRegistrarServiceInstallers(ServiceName name) {
+        return List.of(ServiceInstaller.BlockingBuilder.of(this.configuration.getServiceDependency(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR)).provides(name).build());
     }
 }

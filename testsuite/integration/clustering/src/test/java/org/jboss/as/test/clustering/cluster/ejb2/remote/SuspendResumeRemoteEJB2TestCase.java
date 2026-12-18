@@ -5,12 +5,9 @@
 
 package org.jboss.as.test.clustering.cluster.ejb2.remote;
 
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
 import java.util.PropertyPermission;
@@ -24,8 +21,6 @@ import org.jboss.arquillian.container.test.api.TargetsContainer;
 import org.jboss.arquillian.junit5.ArquillianExtension;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.PathAddress;
-import org.jboss.as.controller.operations.common.Util;
 import org.jboss.as.test.clustering.cluster.AbstractClusteringTestCase;
 import org.jboss.as.test.clustering.cluster.ejb2.remote.bean.HeartbeatBeanBase;
 import org.jboss.as.test.clustering.cluster.ejb2.remote.bean.HeartbeatRemote;
@@ -35,7 +30,7 @@ import org.jboss.as.test.clustering.cluster.ejb2.remote.bean.SlowHeartbeatBean;
 import org.jboss.as.test.clustering.ejb.EJBDirectory;
 import org.jboss.as.test.clustering.ejb.RemoteEJBDirectory;
 import org.jboss.as.test.shared.PermissionUtils;
-import org.jboss.dmr.ModelNode;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.logging.Logger;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
@@ -116,7 +111,7 @@ public class SuspendResumeRemoteEJB2TestCase extends AbstractClusteringTestCase 
         for (String node : NODE_1_2) {
             if (!this.nodesAvailable.contains(node)) {
                 try {
-                    this.resumeServer(node);
+                    ServerOperation.RESUME.execute(this.clients.get(node));
                 } catch (IOException e) {
                     LOGGER.warn(e.getLocalizedMessage(), e);
                 }
@@ -303,56 +298,13 @@ public class SuspendResumeRemoteEJB2TestCase extends AbstractClusteringTestCase 
 
     private void suspendTheServer(String node) throws IOException {
         LOGGER.info("=================== SUSPEND  " + node + " ===========================");
-        if (suspendServer(node)) {
-            this.nodesAvailable.remove(node);
-        } else {
-            throw new IllegalStateException("Failed to suspend server");
-        }
+        ServerOperation.SUSPEND.execute(this.clients.get(node));
+        this.nodesAvailable.remove(node);
     }
 
     private void resumeTheServer(String node) throws IOException {
         LOGGER.info("=================== RESUME  " + node + " ===========================");
-        if (resumeServer(node)) {
-            this.nodesAvailable.add(node);
-        } else {
-            throw new IllegalStateException("Failed to resume server");
-        }
-    }
-
-    private boolean suspendServer(String node) throws IOException {
-        return this.suspendResume(node, Util.createOperation("suspend", PathAddress.EMPTY_ADDRESS), "SUSPENDED");
-    }
-
-    private boolean resumeServer(String node) throws IOException {
-        return this.suspendResume(node, Util.createOperation("resume", PathAddress.EMPTY_ADDRESS), "RUNNING");
-    }
-
-    private boolean suspendResume(String node, ModelNode operation, String targetState) throws IOException {
-        ModelNode result = this.clients.get(node).getControllerClient().execute(operation);
-        assertEquals(SUCCESS, result.get(OUTCOME).asString());
-
-        Instant start = Instant.now();
-        Duration maxDuration = Duration.ofSeconds(15);
-        String state = this.getSuspendState(node);
-        Instant now = Instant.now();
-        try {
-            while (!targetState.equals(state) && Duration.between(start, now).compareTo(maxDuration) < 0) {
-                Thread.sleep(10);
-                state = this.getSuspendState(node);
-                now = Instant.now();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        LOGGER.infof("Target state = %s, actual state = %s, duration = %s", targetState, state, Duration.between(start, now));
-        return targetState.equals(state);
-    }
-
-    private String getSuspendState(String node) throws IOException {
-        ModelNode op = Util.createOperation("read-attribute", PathAddress.EMPTY_ADDRESS);
-        op.get(NAME).set("suspend-state");
-        ModelNode result = this.clients.get(node).getControllerClient().execute(op);
-        assertEquals(SUCCESS, result.get(OUTCOME).asString());
-        return result.get(RESULT).asString();
+        ServerOperation.RESUME.execute(this.clients.get(node));
+        this.nodesAvailable.add(node);
     }
 }

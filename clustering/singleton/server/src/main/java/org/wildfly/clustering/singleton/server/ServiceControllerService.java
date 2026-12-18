@@ -15,7 +15,6 @@ import org.jboss.msc.service.LifecycleEvent;
 import org.jboss.msc.service.LifecycleListener;
 import org.jboss.msc.service.ServiceController;
 import org.wildfly.clustering.server.service.Service;
-import org.wildfly.clustering.service.CountDownLifecycleListener;
 import org.jboss.msc.service.ServiceController.Mode;
 import org.jboss.msc.service.ServiceController.State;
 import org.jboss.msc.service.ServiceNotFoundException;
@@ -94,12 +93,18 @@ public class ServiceControllerService implements Service {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            // Ignore errors due to shutdown
+            if (!this.controller.getServiceContainer().isShutdown()) {
+                throw e;
+            }
         } finally {
             this.controller.removeListener(listener);
         }
     }
 
     private boolean isComplete(Transition transition) {
+        if (this.controller.getServiceContainer().isShutdown()) return true;
         State state = this.controller.getState();
         if (transition.targetStates.contains(state)) {
             if (state == State.START_FAILED) {
@@ -108,5 +113,26 @@ public class ServiceControllerService implements Service {
             return true;
         }
         return false;
+    }
+
+    static class CountDownLifecycleListener implements LifecycleListener {
+        private final Set<LifecycleEvent> targetEvents;
+        private final CountDownLatch latch;
+
+        public CountDownLifecycleListener(CountDownLatch latch) {
+            this(latch, EnumSet.allOf(LifecycleEvent.class));
+        }
+
+        public CountDownLifecycleListener(CountDownLatch latch, Set<LifecycleEvent> targetEvents) {
+            this.targetEvents = targetEvents;
+            this.latch = latch;
+        }
+
+        @Override
+        public void handleEvent(ServiceController<?> controller, LifecycleEvent event) {
+            if (this.targetEvents.contains(event)) {
+                this.latch.countDown();
+            }
+        }
     }
 }

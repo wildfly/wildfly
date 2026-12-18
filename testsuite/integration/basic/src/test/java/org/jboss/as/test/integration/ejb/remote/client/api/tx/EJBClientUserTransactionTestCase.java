@@ -5,8 +5,6 @@
 
 package org.jboss.as.test.integration.ejb.remote.client.api.tx;
 
-import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.OP;
-
 import jakarta.transaction.UserTransaction;
 
 import org.jboss.arquillian.container.test.api.Deployment;
@@ -16,8 +14,8 @@ import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.arquillian.container.ManagementClient;
 import org.jboss.as.test.integration.ejb.remote.common.EJBManagementUtil;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.ejb.client.EJBClient;
 import org.jboss.ejb.client.StatelessEJBLocator;
 import org.jboss.logging.Logger;
@@ -264,9 +262,7 @@ public class EJBClientUserTransactionTestCase {
             // invoke the bean
             cmtRemoteBean.mandatoryTxOp();
 
-            ModelNode op = new ModelNode();
-            op.get(OP).set("suspend");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.SUSPEND.execute(this.managementClient);
 
             userTransaction.commit();
         } catch (Exception e) {
@@ -276,9 +272,7 @@ public class EJBClientUserTransactionTestCase {
             throw e;
         } finally {
             // resume server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
         }
 
         try {
@@ -300,18 +294,14 @@ public class EJBClientUserTransactionTestCase {
             }
 
             // suspend server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("suspend");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.SUSPEND.execute(this.managementClient);
 
             // can continue invoking bean with current transaction
             cmtRemoteBean.mandatoryTxOp();
         } catch (Exception e) {
             e.printStackTrace();
             // resume server
-            ModelNode op = new ModelNode();
-            op.get(OP).set("resume");
-            managementClient.getControllerClient().execute(op);
+            ServerOperation.RESUME.execute(this.managementClient);
             throw e;
         } finally {
             // rollback current transaction
@@ -330,9 +320,7 @@ public class EJBClientUserTransactionTestCase {
         }
 
         // resume server
-        ModelNode op = new ModelNode();
-        op.get(OP).set("resume");
-        managementClient.getControllerClient().execute(op);
+        ServerOperation.RESUME.execute(this.managementClient);
 
         try {
             // begin a transaction, and make sure that the server now works normally
