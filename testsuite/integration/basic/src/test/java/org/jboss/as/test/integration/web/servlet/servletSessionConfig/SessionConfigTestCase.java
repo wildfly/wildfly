@@ -54,20 +54,21 @@ public class SessionConfigTestCase {
        Assert.assertEquals(1, hdrs.length);
        final Header h = hdrs[0];
        final Map<String, String> values = convertHeader(h);
-       Assert.assertNotNull(values.get("Expires"));
-       Assert.assertNotNull(values.get("session"));
-       Assert.assertNotNull(values.get("path"));
-       Assert.assertEquals("/", values.get("path"));
-       Assert.assertNotNull(values.get("domain"));
-       Assert.assertEquals(".jboss.org", values.get("domain"));
-       Assert.assertNotNull(values.get("Max-Age"));
-       Assert.assertEquals("10", values.get("Max-Age"));
-       Assert.assertNotNull(values.get("SameSite"));
-       Assert.assertEquals("None", values.get("SameSite"));
-       Assert.assertNotNull(values.get("foo"));
-       Assert.assertEquals("bar", values.get("foo"));
-       Assert.assertTrue(values.containsKey("secure"));
-       Assert.assertTrue(values.containsKey("HttpOnly"));
+       String errorMsg = values.toString();
+       Assert.assertNotNull("Missing Expires in " + errorMsg, values.get("Expires"));
+       Assert.assertNotNull("Missing session in " + errorMsg, values.get("session"));
+       Assert.assertNotNull("Missing Path in " + errorMsg, values.get("Path"));
+       Assert.assertEquals("Wrong Path in " + errorMsg, "/", values.get("Path"));
+       Assert.assertNotNull("Missing Domain in " + errorMsg, values.get("Domain"));
+       Assert.assertEquals("Wrong Domain in " + errorMsg, ".jboss.org", values.get("Domain"));
+       Assert.assertNotNull("Missing Max-Age in " + errorMsg, values.get("Max-Age"));
+       Assert.assertEquals("Wrong Max-Age in " + errorMsg,"10", values.get("Max-Age"));
+       Assert.assertNotNull("Missing SameSite in " + errorMsg, values.get("SameSite"));
+       Assert.assertEquals("Wrong SameSite in " + errorMsg, "None", values.get("SameSite"));
+       Assert.assertNotNull("Missing foo in " + errorMsg, values.get("foo"));
+       Assert.assertEquals("Wrong foo in " + errorMsg, "bar", values.get("foo"));
+       Assert.assertTrue("Missing Secure in " + errorMsg, values.containsKey("Secure"));
+       Assert.assertTrue("Missing HttpOnly in " + errorMsg, values.containsKey("HttpOnly"));
    }
 
    private Map<String, String> convertHeader(Header h) {
