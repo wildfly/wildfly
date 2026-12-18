@@ -6,7 +6,6 @@
 package org.jboss.as.test.integration.batch.suspend;
 
 import java.io.FilePermission;
-import java.io.IOException;
 import java.util.List;
 import java.util.Properties;
 import java.util.PropertyPermission;
@@ -21,12 +20,10 @@ import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.client.helpers.Operations;
-import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
 import org.jboss.as.test.integration.batch.common.AbstractBatchTestCase;
 import org.jboss.as.test.shared.PermissionUtils;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.remoting3.security.RemotingPermission;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
@@ -49,7 +46,7 @@ public class SuspendBatchletTestCase extends AbstractBatchTestCase {
     @Deployment
     public static WebArchive createDeployment() {
         return createDefaultWar("suspend-batchlet.war", SuspendBatchletTestCase.class.getPackage(), "suspend-batchlet.xml")
-                .addClass(LongRunningBatchlet.class)
+                .addClasses(LongRunningBatchlet.class, ServerOperation.class)
                 .addAsResource(new StringAsset("Dependencies: org.jboss.dmr, org.jboss.as.controller, org.jboss.remoting\n"), "META-INF/MANIFEST.MF")
                 .addAsManifestResource(PermissionUtils.createPermissionsXmlAsset(
                         new RemotingPermission("createEndpoint"),
@@ -57,20 +54,6 @@ public class SuspendBatchletTestCase extends AbstractBatchTestCase {
                         new PropertyPermission("ts.timeout.factor", "read"),
                         new FilePermission(System.getProperty("jboss.inst") + "/standalone/tmp/auth/*", "read")
                 ), "permissions.xml");
-    }
-
-    private void suspendServer() throws IOException {
-        ModelNode op = new ModelNode();
-        op.get(ModelDescriptionConstants.OP).set("suspend");
-        ModelNode result = managementClient.getControllerClient().execute(op);
-        Assert.assertTrue("Failed to suspend: " + result, Operations.isSuccessfulOutcome(result));
-    }
-
-    private void resumeServer() throws IOException {
-        ModelNode op = new ModelNode();
-        op.get(ModelDescriptionConstants.OP).set("resume");
-        ModelNode result = managementClient.getControllerClient().execute(op);
-        Assert.assertTrue("Failed to resume: " + result, Operations.isSuccessfulOutcome(result));
     }
 
     private void checkJobExecution(JobOperator jobOperator, JobExecution jobExecution, BatchStatus expectedBatchStatus, String expectedExitStatus) {
@@ -149,12 +132,12 @@ public class SuspendBatchletTestCase extends AbstractBatchTestCase {
         // process() method to be called before suspending the server
         waitForBatchletToStart(10);
 
-        suspendServer();
+        ServerOperation.SUSPEND.execute(this.managementClient);
 
         // check job is stopped
         checkJobExecution(jobOperator, jobExecution, BatchStatus.STOPPED, "KO");
 
-        resumeServer();
+        ServerOperation.RESUME.execute(this.managementClient);
 
         // the job should be restarted with a new ID, wait for it a max of 10s
         JobInstance jobInstance = jobOperator.getJobInstance(executionId);

@@ -33,16 +33,13 @@ import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.PathAddress;
-import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
-import org.jboss.as.controller.operations.common.Util;
 import org.jboss.as.controller.security.ControllerPermission;
 import org.jboss.as.server.suspend.SuspensionStateProvider;
 import org.jboss.as.test.integration.web.suspend.servlet.SuspendStateServlet;
 import org.jboss.as.test.integration.web.suspend.servlet.SuspendStateServletRequestListener;
 import org.jboss.as.test.shared.PermissionUtils;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
@@ -176,16 +173,11 @@ Dependencies: org.jboss.as.controller
     }
 
     private void suspend() throws IOException {
-        execute(ModelDescriptionConstants.SUSPEND);
+        ServerOperation.SUSPEND_NO_WAIT.execute(this.client);
     }
 
     private void resume() throws IOException {
-        execute(ModelDescriptionConstants.RESUME);
-    }
-
-    private void execute(String operation) throws IOException {
-        ModelNode result = this.client.getControllerClient().execute(Util.createOperation(operation, PathAddress.EMPTY_ADDRESS));
-        assertThat(result.get(ModelDescriptionConstants.OUTCOME).asString()).as(result.toString()).isEqualTo(ModelDescriptionConstants.SUCCESS);
+        ServerOperation.RESUME.execute(this.client);
     }
 
     private class StatusCodeVerification implements Consumer<HttpResponse<Void>> {
