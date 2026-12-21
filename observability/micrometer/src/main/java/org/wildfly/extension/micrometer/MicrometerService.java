@@ -7,17 +7,24 @@ package org.wildfly.extension.micrometer;
 import static org.wildfly.extension.micrometer.MicrometerExtensionLogger.MICROMETER_LOGGER;
 
 import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
+import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.binder.jvm.ClassLoaderMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmMemoryMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmThreadDeadlockMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmThreadMetrics;
 import io.micrometer.core.instrument.binder.system.ProcessorMetrics;
+import io.micrometer.core.instrument.config.MeterFilter;
 import org.jboss.as.controller.LocalModelControllerClient;
 import org.jboss.as.controller.PathAddress;
 import org.jboss.as.controller.ProcessStateNotifier;
@@ -30,6 +37,7 @@ import org.wildfly.extension.micrometer.jmx.JmxMicrometerCollector;
 import org.wildfly.extension.micrometer.metrics.MetricRegistration;
 import org.wildfly.extension.micrometer.metrics.MicrometerCollector;
 import org.wildfly.extension.micrometer.registry.WildFlyCompositeRegistry;
+import org.wildfly.extension.observability.shared.FilterModel;
 
 public class MicrometerService {
     private final WildFlyMicrometerConfig micrometerConfig;
@@ -69,9 +77,13 @@ public class MicrometerService {
                 this::unableToCollectMetrics);
     }
 
+    /**
+     * Initializes the model collector and installs meter filters before metric registration begins.
+     */
     public void start() {
         micrometerCollector = new MicrometerCollector(modelControllerClient, processStateNotifier, micrometerRegistry,
             micrometerConfig.getSubsystemFilter());
+        registerMeterFilters();
     }
 
     public WildFlyCompositeRegistry getMicrometerRegistry() {
@@ -85,7 +97,7 @@ public class MicrometerService {
     }
 
     /**
-     * Register system and JMX meters, then walk the initial management resource tree.
+     * Register enabled system and JMX meters, then walk the initial management resource tree.
      *
      * @param resource the root management resource to inspect
      * @param registration the root management resource registration
@@ -93,8 +105,10 @@ public class MicrometerService {
      */
     public synchronized MetricRegistration beginMetricCollection(Resource resource,
                                                                  ImmutableManagementResourceRegistration registration) {
-        registerSystemMetrics();
-        registerJmxMetrics();
+        if (micrometerConfig.exposeSystemMetrics()) {
+            registerSystemMetrics();
+            registerJmxMetrics();
+        }
 
         modelRegistration = registration;
         modelMetrics = micrometerCollector.collectResourceMetrics(resource, registration, Function.identity());
@@ -193,6 +207,34 @@ public class MicrometerService {
         RuntimeException lastFailure = lastFailures.remove(address);
         MICROMETER_LOGGER.unableToCollectMetrics(address, attempts,
                 lastFailure == null ? "" : ": " + lastFailure.getMessage());
+    }
+
+    private void registerMeterFilters() {
+        List<FilterModel> filters = micrometerConfig.getFilters();
+        filters.stream().filter(filter -> filter.outcome() == FilterModel.Outcome.ACCEPT)
+                .forEach(filter -> micrometerRegistry.config().meterFilter(toMeterFilter(filter)));
+        filters.stream().filter(filter -> filter.outcome() == FilterModel.Outcome.REJECT)
+                .forEach(filter -> micrometerRegistry.config().meterFilter(toMeterFilter(filter)));
+    }
+
+    private static MeterFilter toMeterFilter(FilterModel filter) {
+        Predicate<Meter.Id> predicate = id ->
+                filter.matches(id.getName(), meterType(id), id.getTags().stream()
+                        .collect(Collectors.toMap(Tag::getKey, Tag::getValue)));
+        return switch (filter.outcome()) {
+            case ACCEPT -> MeterFilter.accept(predicate);
+            case REJECT -> MeterFilter.deny(predicate);
+        };
+    }
+
+    /**
+     * Converts the Micrometer meter type to the generic management-model value.
+     *
+     * @param id the Micrometer meter identifier
+     * @return the generic meter type
+     */
+    private static String meterType(Meter.Id id) {
+        return id.getType().name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     private void registerSystemMetrics() {
