@@ -428,7 +428,7 @@
         <version.gnu.getopt>1.0.13</version.gnu.getopt>
         <version.io.agroal>2.0</version.io.agroal>
         <version.io.github.jopenlibs.vault-java-driver>6.2.3</version.io.github.jopenlibs.vault-java-driver>
-        <version.io.github.resilience4j>2.3.0</version.io.github.resilience4j>
+        <version.io.github.resilience4j>2.4.0</version.io.github.resilience4j>
         <version.io.grpc>1.70.0</version.io.grpc>
         <version.io.micrometer>1.17.3</version.io.micrometer>
         <version.io.netty>4.1.142.Final</version.io.netty>
