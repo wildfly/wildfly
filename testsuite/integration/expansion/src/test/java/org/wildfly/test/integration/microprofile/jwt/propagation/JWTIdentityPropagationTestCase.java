@@ -334,7 +334,6 @@ public class JWTIdentityPropagationTestCase {
         @Override
         public void setup(ManagementClient managementClient, String containerId) throws Exception {
             try (CLIWrapper cli =  new CLIWrapper(true)) {
-                rlsSetupDebugLog(cli); // rls tmp debug
                 createFilesystemRealm(cli, EJB_SECURITY_DOMAIN, EJB_SECURITY_REALM, EJB_SECURITY_REALM_PATH, EJB_SECURITY_REALM_USER, EJB_SECURITY_REALM_ADMIN_ROLE);
                 cli.sendLine(String.format("/subsystem=elytron/virtual-security-domain=%s:add(auth-method=MP-JWT,outflow-security-domains=[%s])",
                         SINGLE_DEPLOYMENT + ".ear", EJB_SECURITY_DOMAIN)); // outflow config (corresponding trust config is below)
@@ -358,24 +357,6 @@ public class JWTIdentityPropagationTestCase {
             ServerReload.executeReloadAndWaitForCompletion(managementClient);
         }
 
-        // rls start
-        private void rlsSetupDebugLog(CLIWrapper cli){
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.extension.elytron:add()");
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.extension.elytron:write-attribute(name=level, value=DEBUG)");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ejb3:add()");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ejb3:write-attribute(name=level, value=TRACE)");
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.security:add()");
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.security:write-attribute(name=level, value=DEBUG)");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ee:add()");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ee:write-attribute(name=level, value=TRACE)");
-        }
-        private void rlsTearDownDebugLog(CLIWrapper cli){
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.extension.elytron:remove()");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ejb3:remove()");
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.security:remove()");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ee:remove()");
-        }
-        // rls end
         @Override
         public void tearDown(final ManagementClient managementClient, final String containerId) throws Exception {
             try (CLIWrapper cli = new CLIWrapper(true)) {
@@ -397,8 +378,6 @@ public class JWTIdentityPropagationTestCase {
                 // Remove the identity explicitly, since removing the realm leaves its file on disk
                 cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove-identity(identity=%s)", ANOTHER_EJB_SECURITY_REALM, EJB_SECURITY_REALM_USER));
                 cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove()", ANOTHER_EJB_SECURITY_REALM));
-
-                rlsTearDownDebugLog(cli); // rls debug
             }
             ServerReload.executeReloadAndWaitForCompletion(managementClient);
         }
