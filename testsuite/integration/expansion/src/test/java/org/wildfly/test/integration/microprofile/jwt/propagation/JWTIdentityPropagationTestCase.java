@@ -390,8 +390,12 @@ public class JWTIdentityPropagationTestCase {
                 cli.sendLine(String.format("/subsystem=ejb3/application-security-domain=%s:remove()", EJB_SECURITY_DOMAIN));
                 cli.sendLine(String.format("/subsystem=ejb3/application-security-domain=%s:remove()", ANOTHER_EJB_SECURITY_DOMAIN));
                 cli.sendLine(String.format("/subsystem=elytron/security-domain=%s:remove()", EJB_SECURITY_DOMAIN));
+                // Remove the identity explicitly, since removing the realm leaves its file on disk
+                cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove-identity(identity=%s)", EJB_SECURITY_REALM, EJB_SECURITY_REALM_USER));
                 cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove()", EJB_SECURITY_REALM));
                 cli.sendLine(String.format("/subsystem=elytron/security-domain=%s:remove()", ANOTHER_EJB_SECURITY_DOMAIN));
+                // Remove the identity explicitly, since removing the realm leaves its file on disk
+                cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove-identity(identity=%s)", ANOTHER_EJB_SECURITY_REALM, EJB_SECURITY_REALM_USER));
                 cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove()", ANOTHER_EJB_SECURITY_REALM));
 
                 rlsTearDownDebugLog(cli); // rls debug
