@@ -150,8 +150,9 @@ public class KeycloakConfiguration {
         while (System.currentTimeMillis() <= deadline) {
             try {
                 response = requestSpecification.when().post(authServerUrl + "/realms/master/protocol/openid-connect/token");
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
                 // network/connect error — retry with backoff
+                // REST Assured throws checked IOExceptions without declaring them, so catching RuntimeException is not enough
                 Thread.sleep(1_000);
                 continue;
             }
