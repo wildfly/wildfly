@@ -89,13 +89,16 @@ public class CoreBridgeQueueToTopicTestCase {
     @After
     public void tearDown() throws Exception {
         // clean up queue, topic and bridge
-        jmsOperations.removeJmsQueue(SOURCE_QUEUE_NAME);
-        jmsOperations.removeJmsTopic(TARGET_TOPIC_NAME);
-        if (jmsOperations != null) {
-            jmsOperations.close();
-        }
-        if (managementClient != null) {
-            managementClient.close();
+        try {
+            if (jmsOperations != null) {
+                jmsOperations.removeJmsQueue(SOURCE_QUEUE_NAME);
+                jmsOperations.removeJmsTopic(TARGET_TOPIC_NAME);
+                jmsOperations.close();
+            }
+        } finally {
+            if (managementClient != null) {
+                managementClient.close();
+            }
         }
         container.stop(DEFAULT_FULL_JBOSSAS);
     }
@@ -176,7 +179,7 @@ public class CoreBridgeQueueToTopicTestCase {
 
     private static ManagementClient createManagementClient() {
         return new ManagementClient(
-                TestSuiteEnvironment.getModelControllerClient(),
+                TestSuiteEnvironment.createModelControllerClient(),
                 TestSuiteEnvironment.formatPossibleIpv6Address(TestSuiteEnvironment.getServerAddress()),
                 TestSuiteEnvironment.getServerPort(),
                 "remote+http");

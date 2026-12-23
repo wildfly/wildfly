@@ -76,12 +76,17 @@ public class CorruptedLogTestCase {
 
     @After
     public void tearDown() throws Exception {
-        JMSOperations jmsOperations = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
-        jmsOperations.removeJmsQueue("corrupted");
-        managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "journal-file-size"));
-        managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "journal-max-attic-files"));
-        jmsOperations.close();
-        managementClient.close();
+        if (managementClient != null) {
+            try {
+                JMSOperations jmsOperations = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+                jmsOperations.removeJmsQueue("corrupted");
+                managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "journal-file-size"));
+                managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "journal-max-attic-files"));
+                jmsOperations.close();
+            } finally {
+                managementClient.close();
+            }
+        }
         if(counter > 1) {
             container.stop(DEFAULT_FULL_JBOSSAS);
         }
@@ -203,7 +208,7 @@ public class CorruptedLogTestCase {
 
     private static ManagementClient createManagementClient() throws UnknownHostException {
         return new ManagementClient(
-                TestSuiteEnvironment.getModelControllerClient(),
+                TestSuiteEnvironment.createModelControllerClient(),
                 TestSuiteEnvironment.formatPossibleIpv6Address(TestSuiteEnvironment.getServerAddress()),
                 TestSuiteEnvironment.getServerPort(),
                 "remote+http");
