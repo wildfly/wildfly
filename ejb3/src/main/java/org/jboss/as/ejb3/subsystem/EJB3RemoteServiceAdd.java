@@ -9,15 +9,20 @@ import static org.jboss.as.ejb3.subsystem.EJB3RemoteResourceDefinition.CONNECTOR
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.AbstractMap;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import io.undertow.server.handlers.PathHandler;
 import org.jboss.as.controller.AbstractAddStepHandler;
 import org.jboss.as.controller.AbstractBoottimeAddStepHandler;
 import org.jboss.as.controller.CapabilityServiceBuilder;
+import org.jboss.as.controller.CapabilityServiceTarget;
 import org.jboss.as.controller.OperationContext;
 import org.jboss.as.controller.OperationFailedException;
 import org.jboss.as.controller.PathAddress;
@@ -25,34 +30,47 @@ import org.jboss.as.controller.RequirementServiceTarget;
 import org.jboss.as.controller.ServiceNameFactory;
 import org.jboss.as.controller.capability.RuntimeCapability;
 import org.jboss.as.controller.registry.Resource;
+import org.jboss.as.ejb3.deployment.DeploymentRepository;
+import org.jboss.as.ejb3.deployment.DeploymentRepositoryService;
 import org.jboss.as.ejb3.logging.EjbLogger;
-import org.jboss.as.ejb3.remote.AssociationService;
+import org.jboss.as.ejb3.remote.DelegatingAssociationImpl;
+import org.jboss.as.ejb3.remote.DeploymentsAssociationService;
 import org.jboss.as.ejb3.remote.EJBRemoteConnectorService;
+import org.jboss.as.ejb3.deployment.ModuleAvailabilityRegistrar;
+import org.jboss.as.ejb3.local.LocalEjbClientServicesProvider;
+import org.jboss.as.ejb3.remote.http.EJB3RemoteHTTPService;
 import org.jboss.as.network.ClientMapping;
 import org.jboss.as.network.ProtocolSocketBinding;
+import org.jboss.as.txn.service.TxnServices;
 import org.jboss.dmr.ModelNode;
 import org.jboss.dmr.Property;
+import org.jboss.msc.service.ServiceBuilder;
 import org.jboss.msc.service.ServiceController;
 import org.jboss.msc.service.ServiceName;
 import org.jboss.remoting3.Endpoint;
 import org.jboss.remoting3.RemotingOptions;
-import org.wildfly.clustering.ejb.remote.ClientMappingsRegistryProvider;
-import org.wildfly.clustering.ejb.remote.LegacyClientMappingsRegistryProviderFactory;
+import org.wildfly.clustering.ejb.remote.EjbClientServicesProvider;
+import org.wildfly.clustering.ejb.remote.LegacyEjbClientServicesProviderFactory;
 import org.wildfly.clustering.infinispan.service.InfinispanServiceDescriptor;
+import org.wildfly.clustering.server.GroupMember;
+import org.wildfly.clustering.server.registry.Registry;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
 import org.wildfly.common.function.Functions;
 import org.wildfly.common.net.Inet;
 import org.wildfly.service.descriptor.UnaryServiceDescriptor;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
+import org.wildfly.transaction.client.LocalTransactionContext;
 import org.wildfly.transaction.client.provider.remoting.RemotingTransactionService;
 import org.xnio.Option;
 import org.xnio.OptionMap;
 import org.xnio.Options;
 
 /**
- * A {@link AbstractAddStepHandler} to handle the add operation for the Jakarta Enterprise Beans remote service, in the Jakarta
- * Enterprise Beans subsystem
+ * A {@link AbstractAddStepHandler} to handle the add operation for the Jakarta Enterprise Beans remote resource, in
+ * the Jakarta Enterprise Beans subsystem.
+ *
+ * This resource installs all services required for handling incoming remote EJB invocations.
  *
  * @author <a href="mailto:cdewolf@redhat.com">Carlo de Wolf</a>
  * @author <a href="mailto:ropalka@redhat.com">Richard Opalka</a>
@@ -60,10 +78,12 @@ import org.xnio.Options;
  */
 public class EJB3RemoteServiceAdd extends AbstractBoottimeAddStepHandler {
 
-    private static final LegacyClientMappingsRegistryProviderFactory LEGACY_PROVIDER_FACTORY = ServiceLoader
-            .load(LegacyClientMappingsRegistryProviderFactory.class,
-                    LegacyClientMappingsRegistryProviderFactory.class.getClassLoader())
+    private static final String UNDERTOW_HTTP_INVOKER_CAPABILITY_NAME = "org.wildfly.undertow.http-invoker";
+
+    private static final LegacyEjbClientServicesProviderFactory LEGACY_EJB_CLIENT_SERVICES_PROVIDER_FACTORY = ServiceLoader
+            .load(LegacyEjbClientServicesProviderFactory.class, LegacyEjbClientServicesProviderFactory.class.getClassLoader())
             .findFirst().orElse(null);
+
     @SuppressWarnings("unchecked")
     private static final UnaryServiceDescriptor<List<ClientMapping>> CLIENT_MAPPINGS = UnaryServiceDescriptor
             .of("org.wildfly.ejb.remote.client-mappings", (Class<List<ClientMapping>>) (Class<?>) List.class);
@@ -89,6 +109,19 @@ public class EJB3RemoteServiceAdd extends AbstractBoottimeAddStepHandler {
         installRuntimeServices(context, model);
     }
 
+    /**
+     * Installs all services required for processing incoming remote EJB invocations, both for the Remoting
+     * and HTTP protocols.
+     * EJB client invocations using the http protocol can be one of two types:
+     * - an invocation which will use HTTP upgrade to convert the initial HTTP connection to use the Remoting protocol
+     * and use the standard EJB client library to process the invocation
+     * - an invocation which will use the Undertow HTTP invoker mechanism to process the invocation using the Wildfly
+     * HTTP client library, a "pure" HTTP model of processing
+     *
+     * @param context the OperationContext
+     * @param model the "remote" resource model used to configure the services
+     * @throws OperationFailedException
+     */
     void installRuntimeServices(final OperationContext context, final ModelNode model) throws OperationFailedException {
 
         final List<ModelNode> connectorNameNodes = EJB3RemoteResourceDefinition.CONNECTORS.resolveModelAttribute(context, model)
@@ -98,27 +131,61 @@ public class EJB3RemoteServiceAdd extends AbstractBoottimeAddStepHandler {
         final boolean executeInWorker = EJB3RemoteResourceDefinition.EXECUTE_IN_WORKER.resolveModelAttribute(context, model)
                 .asBoolean();
 
+        // use capabilities to install services
+        final CapabilityServiceTarget serviceTarget = context.getCapabilityServiceTarget();
+
+        // Install the DeploymentsAssociationService used for processing incoming remote invocations when deployments are available
+        final CapabilityServiceBuilder<?> deploymentsAssociationServiceBuilder = serviceTarget.addService();
+        final Consumer<Void> deploymentsAssociationServiceConsumer = deploymentsAssociationServiceBuilder.provides(DeploymentsAssociationService.SERVICE_NAME);
+        final Supplier<DeploymentRepository> deploymentRepositorySupplier = deploymentsAssociationServiceBuilder.requires(DeploymentRepositoryService.SERVICE_NAME);
+        final Supplier<Executor> executorSupplier = !executeInWorker ? deploymentsAssociationServiceBuilder.requires(EJB3SubsystemRootResourceDefinition.EXECUTOR_SERVICE_DESCRIPTOR, threadPoolName) : Functions.constantSupplier(null);
+        final Supplier<ModuleAvailabilityRegistrar> registrarSupplier = deploymentsAssociationServiceBuilder.requires(DeploymentRepositoryService.SERVICE_NAME);
+
+        // now, for each connector, configure the relevant AssociationService dependencies
+        final List<Map.Entry<Supplier<ProtocolSocketBinding>, Supplier<Registry<GroupMember, String, List<ClientMapping>>>>> protocolRegistryPairs = new ArrayList<>();
+        for (ModelNode connector : connectorNameNodes) {
+            String connectorName = connector.asString();
+
+            final Supplier<ProtocolSocketBinding> protocol = deploymentsAssociationServiceBuilder.requiresCapability(CONNECTOR_CAPABILITY_NAME, ProtocolSocketBinding.class, connectorName);
+            final Supplier<Registry<GroupMember, String, List<ClientMapping>>> registry = deploymentsAssociationServiceBuilder.requires(EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_REGISTRY, connectorName);
+            protocolRegistryPairs.add(new AbstractMap.SimpleImmutableEntry<>(protocol, registry));
+        }
+
+        // create the delegating Association instance
+        // used to dynamically delegate to different Association implementations depending on the status of deployments
+        DelegatingAssociationImpl association = new DelegatingAssociationImpl();
+
+        final DeploymentsAssociationService deploymentsAssociationService = new DeploymentsAssociationService(association,
+                deploymentRepositorySupplier, executorSupplier, registrarSupplier, protocolRegistryPairs);
+        deploymentsAssociationServiceBuilder.setInstance(deploymentsAssociationService);
+        deploymentsAssociationServiceBuilder.setInitialMode(ServiceController.Mode.ON_DEMAND);
+        deploymentsAssociationServiceBuilder.install();
+
+        // finally, for each Remoting connector specified, set up a client-mappings cache
+
+        // get the provider of ServiceInstallers for EjbClientServices
+        ServiceDependency<EjbClientServicesProvider> ejbClientServicesProvider = getEjbClientServicesProvider(context, model, EJB3RemoteResourceDefinition.EJB_REMOTE_CAPABILITY);
+
         // for each connector specified, we need to set up a client-mappings cache
         for (ModelNode connectorNameNode : connectorNameNodes) {
             String connectorName = connectorNameNode.asString();
 
-            ServiceDependency<ProtocolSocketBinding> remotingConnectorInfo = ServiceDependency.on(CONNECTOR_CAPABILITY_NAME,
-                    ProtocolSocketBinding.class, connectorName);
-            ServiceInstaller.builder(EJB3RemoteServiceAdd::getClientMappings, remotingConnectorInfo)
+            ServiceInstaller.BlockingBuilder.of(ServiceDependency.on(CONNECTOR_CAPABILITY_NAME, ProtocolSocketBinding.class, connectorName).map(EJB3RemoteServiceAdd::getClientMappings))
                     .provides(ServiceNameFactory.resolveServiceName(CLIENT_MAPPINGS, connectorName))
-                    .requires(remotingConnectorInfo).build().install(context);
+                    .build().install(context);
 
-            ServiceDependency<ClientMappingsRegistryProvider> provider = getClientMappingsRegistryProvider(context, model);
+            // define a ServiceInstaller to install the EJB client services via their ejbClientServicesProvider
             ServiceInstaller installer = new ServiceInstaller() {
                 @Override
                 public ServiceController<?> install(RequirementServiceTarget target) {
-                    for (ServiceInstaller installer : provider.get().getServiceInstallers(connectorName, ServiceDependency.on(CLIENT_MAPPINGS, connectorName))) {
+                    for (ServiceInstaller installer : ejbClientServicesProvider.get().getClientMappingsRegistryServiceInstallers(connectorName, ServiceDependency.on(CLIENT_MAPPINGS, connectorName))) {
                         ServiceController<?> controller = installer.install(target);
                         ServiceName registryParentName = ServiceNameFactory.parseServiceName(ClusteringServiceDescriptor.REGISTRY.getName());
                         for (ServiceName providedName : controller.provides()) {
                             if (registryParentName.isParentOf(providedName)) {
-                                ServiceInstaller.builder(ServiceDependency.on(providedName))
+                                ServiceInstaller.BlockingBuilder.of(ServiceDependency.on(providedName))
                                         .provides(ServiceNameFactory.resolveServiceName(EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_REGISTRY, connectorName))
+                                        .startWhen(StartWhen.AVAILABLE)
                                         .build().install(target);
                             }
                         }
@@ -126,33 +193,51 @@ public class EJB3RemoteServiceAdd extends AbstractBoottimeAddStepHandler {
                     return null;
                 }
             };
-            ServiceInstaller.builder(installer, context.getCapabilityServiceSupport()).requires(provider).build()
+            ServiceInstaller.Builder.of(installer, context.getCapabilityServiceSupport()).requires(ejbClientServicesProvider).build()
                     .install(context);
         }
 
+        // Install the Jakarta Enterprise Beans connector service which will listen for client connections
+        // on the Remoting connector (i.e. the client is using the Remoting transport to send EJB invocations)
         final OptionMap channelCreationOptions = this.getChannelCreationOptions(context);
-        // Install the Jakarta Enterprise Beans remoting connector service which will listen for client connections on the
-        // remoting channel
+
         // TODO: Externalize (expose via management API if needed) the version and the marshalling strategy
-        final CapabilityServiceBuilder<?> builder = context.getCapabilityServiceTarget()
-                .addCapability(EJB3RemoteResourceDefinition.EJB_REMOTE_CAPABILITY);
-        final Consumer<EJBRemoteConnectorService> serviceConsumer = builder
-                .provides(EJB3RemoteResourceDefinition.EJB_REMOTE_CAPABILITY);
-        final Supplier<Endpoint> endpointSupplier = builder
+        final CapabilityServiceBuilder<?> remoteConnectorServiceBuilder = serviceTarget.addService();
+        final Consumer<Void> connectorServiceConsumer =
+                remoteConnectorServiceBuilder.provides(EJB3RemoteResourceDefinition.EJB_REMOTE_CAPABILITY);
+        final Supplier<Endpoint> endpointSupplier = remoteConnectorServiceBuilder
                 .requiresCapability(EJB3RemoteResourceDefinition.REMOTING_ENDPOINT_CAPABILITY_NAME, Endpoint.class);
-        Supplier<Executor> executorSupplier = !executeInWorker ? builder.requires(EJB3SubsystemRootResourceDefinition.EXECUTOR_SERVICE_DESCRIPTOR, threadPoolName) : Functions.constantSupplier(null);
-        // add rest of the dependencies
-        final Supplier<AssociationService> associationServiceSupplier = builder.requires(AssociationService.SERVICE_NAME);
-        final Supplier<RemotingTransactionService> remotingTransactionServiceSupplier = builder.requiresCapability(
+        final Supplier<RemotingTransactionService> remotingTransactionServiceSupplier = remoteConnectorServiceBuilder.requiresCapability(
                 EJB3RemoteResourceDefinition.REMOTE_TRANSACTION_SERVICE_CAPABILITY_NAME, RemotingTransactionService.class);
-        builder.addAliases(EJBRemoteConnectorService.SERVICE_NAME).setInitialMode(ServiceController.Mode.LAZY);
-        final EJBRemoteConnectorService ejbRemoteConnectorService = new EJBRemoteConnectorService(serviceConsumer,
-                endpointSupplier, executorSupplier, associationServiceSupplier, remotingTransactionServiceSupplier,
-                channelCreationOptions, FilterSpecClassResolverFilter.getFilterForOperationContext(context));
-        builder.setInstance(ejbRemoteConnectorService);
-        builder.install();
+
+        final EJBRemoteConnectorService ejbRemoteConnectorService = new EJBRemoteConnectorService(association,
+                endpointSupplier, remotingTransactionServiceSupplier, channelCreationOptions, FilterSpecClassResolverFilter.getFilterForOperationContext(context));
+        remoteConnectorServiceBuilder.setInstance(ejbRemoteConnectorService);
+        remoteConnectorServiceBuilder.addAliases(EJBRemoteConnectorService.SERVICE_NAME);
+        remoteConnectorServiceBuilder.setInitialMode(ServiceController.Mode.PASSIVE);
+        remoteConnectorServiceBuilder.install();
+
+        // Install the Jakarta Enterprise Beans connector service which will listen for client connections
+        // on the HTTP connector (i.e. the client is using the HTTP transport to send EJB invocations)
+        if(context.hasOptionalCapability(UNDERTOW_HTTP_INVOKER_CAPABILITY_NAME, EJB3SubsystemRootResourceDefinition.EJB_CAPABILITY.getName(), null)) {
+            final ServiceBuilder<?> remoteHTTPServiceBuilder = serviceTarget.addService();
+            final Consumer<Void> remoteHTTPServiceConsumer = remoteHTTPServiceBuilder.provides(EJB3RemoteHTTPService.SERVICE_NAME);
+            final Supplier<PathHandler> pathHandlerSupplier = remoteHTTPServiceBuilder.requires(context.getCapabilityServiceName(UNDERTOW_HTTP_INVOKER_CAPABILITY_NAME, PathHandler.class));
+            final Supplier<LocalTransactionContext> localTransactionContextSupplier = remoteHTTPServiceBuilder.requires(TxnServices.JBOSS_TXN_LOCAL_TRANSACTION_CONTEXT);
+
+            final EJB3RemoteHTTPService service = new EJB3RemoteHTTPService(association, pathHandlerSupplier, localTransactionContextSupplier, FilterSpecClassResolverFilter.getFilterForOperationContext(context));
+            remoteHTTPServiceBuilder.setInstance(service);
+            remoteHTTPServiceBuilder.setInitialMode(ServiceController.Mode.PASSIVE);
+            remoteHTTPServiceBuilder.install();
+        }
     }
 
+    /**
+     * Extract any channel creation options specified in the model and convert to an OptionsMap
+     * @param context
+     * @return
+     * @throws OperationFailedException
+     */
     private OptionMap getChannelCreationOptions(final OperationContext context) throws OperationFailedException {
         // read the full model of the current resource
         final ModelNode fullModel = Resource.Tools.readModel(context.readResource(PathAddress.EMPTY_ADDRESS));
@@ -188,24 +273,29 @@ public class EJB3RemoteServiceAdd extends AbstractBoottimeAddStepHandler {
     }
 
     /*
-     * Return a client mappings registry provider, used to provide base clustering abstractions for the client mappings
-     * registries. The preference for obtaining the provider is: - use a client mappings registry provider defined in the
-     * distributable-ejb subsystem and installed as a service - otherwise, use the legacy provider loaded from the classpath
+     * Return an EJB client services provider, used to provide base clustering abstractions for the EJB client services.
+     * The preference for obtaining the provider is:
+     * - use an EJB client services provider defined in the distributable-ejb subsystem and installed as a service
+     * - otherwise, use the legacy provider loaded from the classpath
+     * - otherwise, use a last resort non-clustered local provider
      */
-    private static ServiceDependency<ClientMappingsRegistryProvider> getClientMappingsRegistryProvider(OperationContext context,
-            ModelNode model) throws OperationFailedException {
-        if (context.hasOptionalCapability(ClientMappingsRegistryProvider.SERVICE_DESCRIPTOR,
-                EJB3RemoteResourceDefinition.EJB_REMOTE_CAPABILITY, null)) {
-            return ServiceDependency.on(ClientMappingsRegistryProvider.SERVICE_DESCRIPTOR);
+    static ServiceDependency<EjbClientServicesProvider> getEjbClientServicesProvider(OperationContext context,
+                                                                                             ModelNode model,
+                                                                                             RuntimeCapability<?> dependantCapability) throws OperationFailedException {
+
+        // the case where distributable-ejb subsystem is present
+        if (context.hasOptionalCapability(EjbClientServicesProvider.SERVICE_DESCRIPTOR, dependantCapability, null)) {
+            return ServiceDependency.on(EjbClientServicesProvider.SERVICE_DESCRIPTOR);
         }
-        String clusterName = EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_CLUSTER_NAME.resolveModelAttribute(context, model)
-                .asString();
-        context.requireOptionalCapability(
-                RuntimeCapability.resolveCapabilityName(InfinispanServiceDescriptor.CACHE_CONTAINER, clusterName),
-                EJB3RemoteResourceDefinition.EJB_REMOTE_CAPABILITY_NAME,
-                EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_CLUSTER_NAME.getName());
-        EjbLogger.ROOT_LOGGER.legacyClientMappingsRegistryProviderInUse(clusterName);
-        return ServiceDependency.of(LEGACY_PROVIDER_FACTORY.createClientMappingsRegistryProvider(clusterName));
+        // the legacy case where distributable-ejb subsystem is not present but a the named cache container is present
+        String clusterName = EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_CLUSTER_NAME.resolveModelAttribute(context, model).asString();
+        if ((LEGACY_EJB_CLIENT_SERVICES_PROVIDER_FACTORY != null) && context.hasOptionalCapability(InfinispanServiceDescriptor.CACHE_CONTAINER, clusterName, dependantCapability, EJB3RemoteResourceDefinition.CLIENT_MAPPINGS_CLUSTER_NAME)) {
+            EjbLogger.ROOT_LOGGER.legacyEjbClientServicesProviderInUse(clusterName);
+            return ServiceDependency.of(LEGACY_EJB_CLIENT_SERVICES_PROVIDER_FACTORY.createEjbClientServicesProvider(clusterName));
+        }
+        // the case where there is no clustering provider at all
+        EjbLogger.ROOT_LOGGER.nonClusteredEjbClientServicesProviderInUse();
+        return ServiceDependency.of(LocalEjbClientServicesProvider.INSTANCE);
     }
 
     /**

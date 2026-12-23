@@ -33,6 +33,7 @@ public class EJBJarPackagingTestCase {
 
         JavaArchive ejbjar = ShrinkWrap.create(JavaArchive.class, "ejbjar.jar");
         ejbjar.addAsManifestResource(emptyEjbJar(), "ejb-jar.xml");
+        ejbjar.addAsManifestResource(EJBJarPackagingTestCase.class.getPackage(), "beans.xml", "beans.xml");
         ejbjar.addAsManifestResource(EJBJarPackagingTestCase.class.getPackage(), "persistence.xml", "persistence.xml");
         ejbjar.addClasses(EmployeeBean.class, EJBJarPackagingTestCase.class);
         ejbjar.addClasses(Employee.class);

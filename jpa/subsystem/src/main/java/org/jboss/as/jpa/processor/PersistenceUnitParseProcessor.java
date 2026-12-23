@@ -27,6 +27,7 @@ import org.jboss.as.server.deployment.module.ResourceRoot;
 import org.jboss.metadata.parser.util.NoopXMLResolver;
 import org.jboss.vfs.VirtualFile;
 import org.jipijapa.plugin.spi.PersistenceUnitMetadata;
+import org.wildfly.common.xml.XMLInputFactoryUtil;
 
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamReader;
@@ -208,7 +209,7 @@ public class PersistenceUnitParseProcessor implements DeploymentUnitProcessor {
             InputStream is = null;
             try {
                 is = persistence_xml.openStream();
-                final XMLInputFactory inputFactory = XMLInputFactory.newInstance();
+                final XMLInputFactory inputFactory = XMLInputFactoryUtil.create();
                 inputFactory.setXMLResolver(NoopXMLResolver.create());
                 XMLStreamReader xmlReader = inputFactory.createXMLStreamReader(is);
                 PersistenceUnitMetadataHolder puHolder = PersistenceUnitXmlParser.parse(xmlReader, SpecDescriptorPropertyReplacement.propertyReplacer(deploymentUnit));
@@ -258,7 +259,7 @@ public class PersistenceUnitParseProcessor implements DeploymentUnitProcessor {
              * Specified scoped persistence unit name needs to be unique across application server deployments.
              * Application is responsible for picking a unique name.
              * Currently, a non-unique name will result in a DuplicateServiceException deployment failure:
-             *   org.jboss.msc.service.DuplicateServiceException: Service jboss.persistenceunit.my2lccustom#test_pu.__FIRST_PHASE__ is already registered
+             *   org.jboss.msc.service.DuplicateServiceException: Service jboss.persistenceunit.my2lccustom#test_pu is already registered
              */
             scopedPersistenceUnitName = Configuration.getScopedPersistenceUnitName(pu);
             if (scopedPersistenceUnitName == null) {

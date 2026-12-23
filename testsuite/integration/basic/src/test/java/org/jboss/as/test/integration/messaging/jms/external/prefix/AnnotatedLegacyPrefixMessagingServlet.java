@@ -67,12 +67,12 @@ public class AnnotatedLegacyPrefixMessagingServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        boolean useTopic = req.getParameterMap().containsKey("topic");
+        boolean useTopic = "topic".equals(req.getParameter("destination"));
         final Destination destination = useTopic ? topic : queue;
         final String text = req.getParameter("text");
 
         String reply = sendAndReceiveMessage(destination, text);
-        resp.getWriter().write(reply);
+        resp.getWriter().write(reply == null ? "" : reply);
     }
 
     private String sendAndReceiveMessage(Destination destination, String text) {

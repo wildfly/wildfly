@@ -18,5 +18,6 @@
         <module name="com.fasterxml.jackson.core.jackson-annotations"/>
         <module name="com.fasterxml.jackson.core.jackson-core"/>
         <module name="com.fasterxml.jackson.core.jackson-databind"/>
+        <module name="org.jboss.logging"/>
     </dependencies>
 </module>

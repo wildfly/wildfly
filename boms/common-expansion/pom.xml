@@ -17,7 +17,7 @@
         Maintain separation between the artifact id and the version to help prevent
         merge conflicts between commits changing the GA and those changing the V.
         -->
-        <version>39.0.0.Final-SNAPSHOT</version>
+        <version>43.0.0.Final-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
@@ -37,7 +37,9 @@
             'legacy', 'standard', and 'preview' builds.
             -->
 
-            <!-- Keep sorted -->
+            <!-- BOM imports go at the end, after individual artifact declarations. -->
+
+            <!-- Keep these sorted -->
 
             <dependency>
                 <groupId>${full.maven.groupId}</groupId>
@@ -334,18 +336,6 @@
             </dependency>
 
             <dependency>
-                <groupId>com.fasterxml.jackson.jr</groupId>
-                <artifactId>jackson-jr-objects</artifactId>
-                <version>${version.com.fasterxml.jackson.jr.jackson-jr-objects}</version>
-                <exclusions>
-                    <exclusion>
-                        <groupId>*</groupId>
-                        <artifactId>*</artifactId>
-                    </exclusion>
-                </exclusions>
-            </dependency>
-
-            <dependency>
                 <groupId>com.google.api.grpc</groupId>
                 <artifactId>proto-google-common-protos</artifactId>
                 <version>${version.com.google.api.grpc}</version>
@@ -451,6 +441,17 @@
                 <groupId>io.opentelemetry</groupId>
                 <artifactId>opentelemetry-api-incubator</artifactId>
                 <version>${version.io.opentelemetry.opentelemetry}-alpha</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-common</artifactId>
+                <version>${version.io.opentelemetry.opentelemetry}</version>
                 <exclusions>
                     <exclusion>
                         <groupId>*</groupId>
@@ -625,7 +626,7 @@
             </dependency>
             <dependency>
                 <groupId>io.opentelemetry.instrumentation</groupId>
-                <artifactId>opentelemetry-runtime-telemetry-java8</artifactId>
+                <artifactId>opentelemetry-runtime-telemetry</artifactId>
                 <version>${version.io.opentelemetry.instrumentation}-alpha</version>
                 <exclusions>
                     <exclusion>
@@ -672,7 +673,7 @@
 
             <dependency>
                 <groupId>io.prometheus</groupId>
-                <artifactId>prometheus-metrics-exposition-formats</artifactId>
+                <artifactId>prometheus-metrics-exposition-textformats</artifactId>
                 <version>${version.io.prometheus}</version>
                 <exclusions>
                     <exclusion>
@@ -836,6 +837,11 @@
             </dependency>
             <dependency>
                 <groupId>io.smallrye.config</groupId>
+                <artifactId>smallrye-config-microprofile</artifactId>
+                <version>${version.io.smallrye.smallrye-config}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.smallrye.config</groupId>
                 <artifactId>smallrye-config-source-file-system</artifactId>
                 <version>${version.io.smallrye.smallrye-config}</version>
             </dependency>
@@ -887,6 +893,17 @@
             <dependency>
                 <groupId>io.smallrye.opentelemetry</groupId>
                 <artifactId>smallrye-opentelemetry-rest</artifactId>
+                <version>${version.io.smallrye.smallrye-opentelemetry}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+            <dependency>
+                <groupId>io.smallrye.opentelemetry</groupId>
+                <artifactId>smallrye-opentelemetry-senders</artifactId>
                 <version>${version.io.smallrye.smallrye-opentelemetry}</version>
                 <exclusions>
                     <exclusion>
@@ -966,7 +983,7 @@
             <dependency>
                 <groupId>io.smallrye.reactive</groupId>
                 <artifactId>smallrye-reactive-converter-api</artifactId>
-                <version>${version.io.smallrye.reactive-utils}</version>
+                <version>${version.io.smallrye.reactive-converters}</version>
                 <exclusions>
                     <exclusion>
                         <groupId>*</groupId>
@@ -1165,17 +1182,6 @@
                 <groupId>io.vertx</groupId>
                 <artifactId>vertx-grpc-common</artifactId>
                 <version>${version.io.vertx.vertx}</version>
-                <exclusions>
-                    <exclusion>
-                        <groupId>*</groupId>
-                        <artifactId>*</artifactId>
-                    </exclusion>
-                </exclusions>
-            </dependency>
-            <dependency>
-                <groupId>io.vertx</groupId>
-                <artifactId>vertx-kafka-client</artifactId>
-                <version>${version.io.vertx.vertx-kafka-client}</version>
                 <exclusions>
                     <exclusion>
                         <groupId>*</groupId>
@@ -1466,6 +1472,18 @@
                     </exclusion>
                 </exclusions>
             </dependency>
+
+            <!-- BOM imports. These go last so individual artifacts can be overridden above, with earlier
+                 declarations taking precedence. -->
+
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${version.com.fasterxml.jackson}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
         </dependencies>
     </dependencyManagement>
 

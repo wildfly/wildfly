@@ -14,16 +14,17 @@ import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 import io.restassured.config.HttpClientConfig;
-import org.apache.http.params.CoreConnectionPNames;
 import org.keycloak.protocol.oidc.OIDCAdvancedConfigWrapper;
 import org.keycloak.representations.AccessTokenResponse;
 import org.keycloak.representations.idm.ClientRepresentation;
@@ -93,6 +94,8 @@ public class KeycloakConfiguration {
     public static final String ALICE_LAST_NAME = "Smith";
     public static final boolean ALICE_EMAIL_VERIFIED = true;
 
+    private static HashMap<ClientRepresentation,OIDCAdvancedConfigWrapper> logoutChannelMap =
+            new HashMap<>();
     public enum ClientAppType {
         OIDC_CLIENT,
         DIRECT_ACCESS_GRANT_OIDC_CLIENT,
@@ -137,8 +140,8 @@ public class KeycloakConfiguration {
                 .param("client_id", "admin-cli")
                 .config(RestAssured.config()
                         .httpClient(HttpClientConfig.httpClientConfig()
-                                .setParam(CoreConnectionPNames.CONNECTION_TIMEOUT, 5_000)
-                                .setParam(CoreConnectionPNames.SO_TIMEOUT, 5_000)));
+                                .connectTimeout(Duration.ofSeconds(5))
+                                .readTimeout(Duration.ofSeconds(5))));
 
 
         final long deadline = System.currentTimeMillis() + 180_000L;
@@ -147,8 +150,9 @@ public class KeycloakConfiguration {
         while (System.currentTimeMillis() <= deadline) {
             try {
                 response = requestSpecification.when().post(authServerUrl + "/realms/master/protocol/openid-connect/token");
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
                 // network/connect error — retry with backoff
+                // REST Assured throws checked IOExceptions without declaring them, so catching RuntimeException is not enough
                 Thread.sleep(1_000);
                 continue;
             }
@@ -257,7 +261,6 @@ public class KeycloakConfiguration {
         client.setClientId(clientId);
         client.setPublicClient(false);
         client.setSecret(clientSecret);
-        //client.setRedirectUris(Arrays.asList("*"));
         if (multiTenancyRedirectUri != null) {
             client.setRedirectUris(Arrays.asList(multiTenancyRedirectUri));
         } else {
@@ -284,6 +287,7 @@ public class KeycloakConfiguration {
         }
         OIDCAdvancedConfigWrapper oidcAdvancedConfigWrapper = OIDCAdvancedConfigWrapper.fromClientRepresentation(client);
         oidcAdvancedConfigWrapper.setUseJwksUrl(false);
+        logoutChannelMap.put(client, oidcAdvancedConfigWrapper);
         KEYSTORE_CLASSPATH = Objects.requireNonNull(KeycloakConfiguration.class.getClassLoader().getResource("")).getPath();
         File ksFile = new File(KEYSTORE_CLASSPATH + KEYSTORE_FILE_NAME);
         if (ksFile.exists()) {
@@ -342,4 +346,47 @@ public class KeycloakConfiguration {
         return user;
     }
 
+    public static void setBackchannelLogoutUrl(ClientRepresentation client,
+                                        String backchannelLogoutUrl) {
+        OIDCAdvancedConfigWrapper oidcAdvancedConfigWrapper = logoutChannelMap.get(client);
+        if (oidcAdvancedConfigWrapper != null) {
+            oidcAdvancedConfigWrapper.setBackchannelLogoutUrl(backchannelLogoutUrl);
+        }
+    }
+
+    public static void setFrontChannelLogoutUrl(ClientRepresentation client,
+                                         String frontChannelLogoutUrl) {
+        OIDCAdvancedConfigWrapper oidcAdvancedConfigWrapper = logoutChannelMap.get(client);
+        if (oidcAdvancedConfigWrapper != null) {
+            oidcAdvancedConfigWrapper.setFrontChannelLogoutUrl(frontChannelLogoutUrl);
+        }
+    }
+
+    public static void setBackchannelLogoutSessionRequired(ClientRepresentation client,
+                                                           boolean backchannelLogoutSessionRequired) {
+        OIDCAdvancedConfigWrapper oidcAdvancedConfigWrapper = logoutChannelMap.get(client);
+        if (oidcAdvancedConfigWrapper != null) {
+            oidcAdvancedConfigWrapper.setBackchannelLogoutSessionRequired(backchannelLogoutSessionRequired);
+        }
+    }
+
+    public static void setFrontChannelLogoutSessionRequired(ClientRepresentation client,
+                                                            boolean frontchannelLogoutSessionRequired) {
+        OIDCAdvancedConfigWrapper oidcAdvancedConfigWrapper = logoutChannelMap.get(client);
+        if (oidcAdvancedConfigWrapper != null) {
+            oidcAdvancedConfigWrapper.setFrontChannelLogoutSessionRequired(frontchannelLogoutSessionRequired);
+        }
+    }
+
+    public static List<String> getPostLogoutRedirectUris(ClientRepresentation client) {
+        OIDCAdvancedConfigWrapper oidcAdvancedConfigWrapper = logoutChannelMap.get(client);
+        return oidcAdvancedConfigWrapper == null? null: oidcAdvancedConfigWrapper.getPostLogoutRedirectUris();
+    }
+    public static void setPostLogoutRedirectUris(ClientRepresentation client,
+                                          List<String> postLogoutRedirectUris) {
+        OIDCAdvancedConfigWrapper oidcAdvancedConfigWrapper = logoutChannelMap.get(client);
+        if (oidcAdvancedConfigWrapper != null) {
+            oidcAdvancedConfigWrapper.setPostLogoutRedirectUris(postLogoutRedirectUris);
+        }
+    }
 }

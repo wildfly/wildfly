@@ -7,6 +7,7 @@ package org.wildfly.extension.clustering.singleton;
 
 import java.util.function.Function;
 
+import org.jboss.as.server.deployment.Phase;
 import org.jboss.as.server.deployment.Services;
 import org.jboss.msc.service.ServiceName;
 import org.wildfly.clustering.singleton.Singleton;
@@ -22,7 +23,7 @@ public class SingletonDeploymentMetricExecutor extends SingletonMetricExecutor {
         super(new Function<String, ServiceName>() {
             @Override
             public ServiceName apply(String deployment) {
-                return Services.deploymentUnitName(deployment).append("installer");
+                return Services.deploymentUnitName(deployment).append(Phase.STRUCTURE.name());
             }
         }, executors);
     }

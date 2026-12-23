@@ -9,10 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import org.jboss.as.clustering.controller.StatisticsEnabledAttributeDefinition;
 import org.jboss.as.clustering.jgroups.JChannelFactory;
 import org.jboss.as.clustering.naming.BinderServiceInstaller;
 import org.jboss.as.controller.OperationContext;
@@ -25,21 +23,21 @@ import org.jboss.as.controller.capability.RuntimeCapability;
 import org.jboss.as.controller.descriptions.ResourceDescriptionResolver;
 import org.jboss.as.controller.registry.ManagementResourceRegistration;
 import org.jboss.as.controller.registry.Resource;
-import org.jboss.as.network.SocketBindingManager;
 import org.jboss.as.server.ServerEnvironment;
 import org.jboss.dmr.ModelNode;
 import org.jgroups.protocols.TP;
 import org.jgroups.stack.Protocol;
+import org.wildfly.clustering.function.Supplier;
 import org.wildfly.clustering.jgroups.spi.ChannelFactory;
 import org.wildfly.clustering.jgroups.spi.ProtocolConfiguration;
 import org.wildfly.clustering.jgroups.spi.ChannelFactoryConfiguration;
 import org.wildfly.clustering.jgroups.spi.RelayConfiguration;
 import org.wildfly.clustering.jgroups.spi.TransportConfiguration;
-import org.wildfly.common.function.Functions;
 import org.wildfly.subsystem.resource.ChildResourceDefinitionRegistrar;
 import org.wildfly.subsystem.resource.ManagementResourceRegistrar;
 import org.wildfly.subsystem.resource.ManagementResourceRegistrationContext;
 import org.wildfly.subsystem.resource.ResourceDescriptor;
+import org.wildfly.subsystem.resource.StatisticsEnabledAttributeDefinition;
 import org.wildfly.subsystem.resource.capability.ResourceCapabilityReference;
 import org.wildfly.subsystem.resource.operation.ResourceOperationRuntimeHandler;
 import org.wildfly.subsystem.service.ResourceServiceConfigurator;
@@ -132,7 +130,6 @@ public class StackResourceDefinitionRegistrar implements ChildResourceDefinition
         }
 
         ServiceDependency<ServerEnvironment> environment = ServiceDependency.on(ServerEnvironment.SERVICE_DESCRIPTOR);
-        ServiceDependency<SocketBindingManager> socketBindingManager = ServiceDependency.on(SocketBindingManager.SERVICE_DESCRIPTOR);
 
         ChannelFactoryConfiguration configuration = new ChannelFactoryConfiguration() {
             @Override
@@ -147,7 +144,7 @@ public class StackResourceDefinitionRegistrar implements ChildResourceDefinition
 
             @Override
             public List<ProtocolConfiguration<? extends Protocol>> getProtocols() {
-                return protocols.stream().map(Supplier::get).collect(Collectors.toUnmodifiableList());
+                return protocols.stream().map(java.util.function.Supplier::get).collect(Collectors.toUnmodifiableList());
             }
 
             @Override
@@ -159,16 +156,10 @@ public class StackResourceDefinitionRegistrar implements ChildResourceDefinition
             public Optional<RelayConfiguration> getRelay() {
                 return Optional.ofNullable(relay.get());
             }
-
-            @Override
-            public SocketBindingManager getSocketBindingManager() {
-                return socketBindingManager.get();
-            }
         };
-        return CapabilityServiceInstaller.builder(CAPABILITY, JChannelFactory::new, Functions.constantSupplier(configuration))
-                .requires(List.of(transport, relay, environment, socketBindingManager))
+        return CapabilityServiceInstaller.BlockingBuilder.of(CAPABILITY, Supplier.of(configuration).thenApply(JChannelFactory::new))
+                .requires(List.of(transport, relay, environment))
                 .requires(protocols)
-                .blocking()
                 .build();
     }
 }

@@ -19,22 +19,33 @@ There are other easy ways to support the project and show your appreciation.
 * Post about it and also check out our [X.com (Twitter) page](https://x.com/WildFlyAS) and [Mastodon page](https://fosstodon.org/@wildflyas).
 * Check out our [YouTube](https://www.youtube.com/@WildFlyAS) videos.
 
+# Legal
+
+All contributions to this repository are licensed under the [Apache License](https://www.apache.org/licenses/LICENSE-2.0), version 2.0 or later, or, if another license is specified as governing the file or directory being modified, such other license.
+
+All contributions are subject to the [Developer Certificate of Origin (DCO)](https://developercertificate.org/).
+The DCO text is also included verbatim in the [dco.txt](dco.txt) file in the root directory of the repository.
+
+## Compliance with Laws and Regulations
+
+All contributions must comply with applicable laws and regulations, including U.S. export control and sanctions restrictions.
+For background, see the Linux Foundation’s guidance:
+[Navigating Global Regulations and Open Source: US OFAC Sanctions](https://www.linuxfoundation.org/blog/navigating-global-regulations-and-open-source-us-ofac-sanctions).
+
 # Issues
 
----
-
 WildFly uses Jira to manage issues.
-All issues can be found [here](https://issues.redhat.com/projects/WFLY/issues/).
+All issues can be found [here](https://redhat.atlassian.net/browse/WFLY).
 
-To create a new issue, comment on an existing issue, or assign an issue to yourself, you'll need to first [create a Jira account](https://issues.redhat.com/).
+To create a new issue, comment on an existing issue, or assign an issue to yourself, you'll need to first [create a Jira account](https://redhat.atlassian.net/).
+
+**Important:** After creating your account, you must log in to Red Hat Jira at [https://redhat.atlassian.net/jira/for-you](https://redhat.atlassian.net/jira/for-you) to properly authenticate before you can create issues in the WFLY and WFCORE projects. Simply being logged into your Atlassian account is not sufficient.
 
 # Good First Issues
 
----
-
 Check out our issues with the `good-first-issue` label.
 These are a triaged set of issues that are great for getting started on our project.
-These can be found [here](https://issues.redhat.com/issues/?filter=12403174).
+These can be found [here](https://redhat.atlassian.net/issues?jql=labels%20%3D%20%22good-first-issue%22%20AND%20project%20IN%20(WFLY%2C%20WFCORE)%20AND%20resolution%20%3D%20Unresolved).
 
 Once you have selected an issue you'd like to work on, make sure it's not already assigned to someone else.
 To assign an issue to yourself, simply click on "Start Progress".
@@ -43,8 +54,6 @@ If you're not able to assign it to yourself that way, post a message in the [wil
 
 Lastly, this project is an open source project.
 Please act responsibly, be nice, polite and enjoy!
-
----
 
 # Using Eclipse
 

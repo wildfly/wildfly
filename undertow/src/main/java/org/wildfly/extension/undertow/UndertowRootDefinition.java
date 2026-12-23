@@ -27,6 +27,7 @@ import org.jboss.as.controller.SimpleResourceDefinition;
 import org.jboss.as.controller.access.management.SensitiveTargetAccessConstraintDefinition;
 import org.jboss.as.controller.capability.RuntimeCapability;
 import org.jboss.as.controller.registry.ManagementResourceRegistration;
+import org.jboss.as.web.host.CommonWebServer;
 import org.jboss.dmr.ModelNode;
 import org.jboss.dmr.ModelType;
 import org.jboss.dmr.ValueExpression;
@@ -34,7 +35,7 @@ import org.wildfly.common.function.ExceptionFunction;
 import org.wildfly.extension.undertow.filters.FilterDefinitions;
 import org.wildfly.extension.undertow.handlers.HandlerDefinitions;
 import org.wildfly.service.capture.FunctionExecutor;
-import org.wildfly.subsystem.resource.capability.CapabilityReferenceRecorder;
+import org.wildfly.subsystem.resource.capability.CapabilityReference;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.capture.FunctionExecutorRegistry;
 import org.wildfly.subsystem.service.capture.ServiceValueExecutorRegistry;
@@ -47,6 +48,8 @@ class UndertowRootDefinition extends SimpleResourceDefinition {
     static final PathElement PATH_ELEMENT = PathElement.pathElement(SUBSYSTEM, UndertowExtension.SUBSYSTEM_NAME);
     static final RuntimeCapability<Void> UNDERTOW_CAPABILITY = RuntimeCapability.Builder.of(Capabilities.CAPABILITY_UNDERTOW, false, UndertowService.class)
                         .build();
+    static final RuntimeCapability<Void> DEFAULT_SERVER_CAPABILITY = RuntimeCapability.Builder.of(Server.DEFAULT_SERVICE_DESCRIPTOR).build();
+    static final RuntimeCapability<Void> DEFAULT_HOST_CAPABILITY = RuntimeCapability.Builder.of(Host.DEFAULT_SERVER_DEFAULT_SERVICE_DESCRIPTOR).build();
 
     static final RuntimeCapability<Void> HTTP_INVOKER_RUNTIME_CAPABILITY =
             RuntimeCapability.Builder.of(CAPABILITY_HTTP_INVOKER, false, PathHandler.class)
@@ -62,14 +65,14 @@ class UndertowRootDefinition extends SimpleResourceDefinition {
             new SimpleAttributeDefinitionBuilder(Constants.DEFAULT_SERVER, ModelType.STRING, true)
                     .setRestartAllServices()
                     .setDefaultValue(new ModelNode("default-server"))
-                    .setCapabilityReference(CapabilityReferenceRecorder.builder(UNDERTOW_CAPABILITY, Server.SERVICE_DESCRIPTOR).build())
+                    .setCapabilityReference(CapabilityReference.builder(UNDERTOW_CAPABILITY, Server.SERVICE_DESCRIPTOR).build())
                     .build();
 
     protected static final SimpleAttributeDefinition DEFAULT_VIRTUAL_HOST =
                 new SimpleAttributeDefinitionBuilder(Constants.DEFAULT_VIRTUAL_HOST, ModelType.STRING, true)
                         .setRestartAllServices()
                         .setDefaultValue(new ModelNode("default-host"))
-                        .setCapabilityReference(CapabilityReferenceRecorder.builder(UNDERTOW_CAPABILITY, Host.SERVICE_DESCRIPTOR).withParentAttribute(DEFAULT_SERVER).build())
+                        .setCapabilityReference(CapabilityReference.builder(UNDERTOW_CAPABILITY, Host.SERVICE_DESCRIPTOR).withParentAttribute(DEFAULT_SERVER).build())
                         .build();
 
     protected static final SimpleAttributeDefinition INSTANCE_ID =
@@ -113,7 +116,7 @@ class UndertowRootDefinition extends SimpleResourceDefinition {
         super(new SimpleResourceDefinition.Parameters(PATH_ELEMENT, UndertowExtension.getResolver())
                 .setAddHandler(new UndertowSubsystemAdd(knownApplicationSecurityDomains::contains, registry))
                 .setRemoveHandler(ReloadRequiredRemoveStepHandler.INSTANCE)
-                .addCapabilities(UNDERTOW_CAPABILITY, HTTP_INVOKER_RUNTIME_CAPABILITY)
+                .addCapabilities(UNDERTOW_CAPABILITY, HTTP_INVOKER_RUNTIME_CAPABILITY, DEFAULT_SERVER_CAPABILITY, DEFAULT_HOST_CAPABILITY, CommonWebServer.CAPABILITY)
         );
         this.knownApplicationSecurityDomains = knownApplicationSecurityDomains;
         this.registry = registry;

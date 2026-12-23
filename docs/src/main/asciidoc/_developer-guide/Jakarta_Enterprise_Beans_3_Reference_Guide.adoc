@@ -10,7 +10,7 @@ ifdef::env-github[]
 endif::[]
 
 This chapter details the extensions that are available when developing
-Jakarta Enterprise Beans ^tm^ on WildFly {wildflyVersion}.
+Jakarta Enterprise Beans ^tm^ on WildFly.
 
 The chapter is divided into three main sections:
 
@@ -193,6 +193,13 @@ For example:
 include::ejb3/Message_Driven_Beans_Controlled_Delivery.adoc[]
 
 :leveloffset: -3
+
+:leveloffset: +3
+
+include::ejb3/Message_Driven_Beans_Single_Connection.adoc[]
+
+:leveloffset: -3
+
 
 [[timer-service]]
 === Timer service

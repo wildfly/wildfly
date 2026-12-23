@@ -22,6 +22,7 @@ import org.jboss.arquillian.junit5.ArquillianExtension;
 import org.jboss.as.arquillian.api.ContainerResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.arquillian.container.ManagementClient;
+import org.jboss.as.test.shared.util.AssumeTestGroupUtil;
 import org.jboss.as.test.smoke.jakarta.data.lib.Author;
 import org.jboss.as.test.smoke.jakarta.data.library.LibraryBoard;
 import org.jboss.as.test.smoke.jakarta.data.publisher.Publisher;
@@ -30,7 +31,6 @@ import org.jboss.as.test.smoke.jakarta.data.lib.Constants;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Test;
-import org.wildfly.test.stabilitylevel.StabilityServerSetupSnapshotRestoreTasks;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
@@ -44,7 +44,7 @@ import org.jboss.shrinkwrap.api.spec.WebArchive;
  */
 @ExtendWith(ArquillianExtension.class)
 @RunAsClient
-@ServerSetup({StabilityServerSetupSnapshotRestoreTasks.Preview.class, JakartaDataEarTestCase.JakartaDataSetupTask.class})
+@ServerSetup({JakartaDataEarTestCase.JakartaDataSetupTask.class})
 public class JakartaDataEarTestCase {
 
     private static final String PUBLISHER = "publisher";
@@ -82,16 +82,20 @@ public class JakartaDataEarTestCase {
 
         @Override
         public void setup(ManagementClient client, String containerId) throws Exception {
-            if (noneOf("ts.layers", "ts.bootable", "ts.bootable.preview")) {
+            if (configNeedsSubsystem()) {
                 super.setup(client, containerId);
             }
         }
 
         @Override
         public void tearDown(ManagementClient client, String containerId) throws Exception {
-            if (noneOf("ts.layers", "ts.bootable", "ts.bootable.preview")) {
+            if (configNeedsSubsystem()) {
                 super.tearDown(client, containerId);
             }
+        }
+
+        private static boolean configNeedsSubsystem() {
+            return AssumeTestGroupUtil.isLegacyEEDistribution() && noneOf("ts.layers", "ts.bootable");
         }
 
         private static boolean noneOf(final String... keys) {
@@ -146,6 +150,9 @@ public class JakartaDataEarTestCase {
             performCheck(performGet(client, base, PUBLISHER, API, PERSON, Constants.ANDREA), 200, Constants.ANDREA, Constants.ANDREA_BDAY.toString());
             performCheck(performGet(client, base, PUBLISHER, API, PERSON, Constants.CHANTAL), 200, Constants.CHANTAL, Constants.CHANTAL_BDAY.toString());
             performCheck(performGet(client, base, LIBRARY_BOARD, API, PERSON, Constants.BARRY), 200, Constants.BARRY, Constants.BARRY_BDAY.toString());
+
+            // WFLY-21461 check findAll behavior
+            performCheck(performGet(client, base, PUBLISHER, API, PERSON), 200, Constants.CHANTAL, Constants.ANDREA_BDAY.toString(), Constants.CHANTAL_BDAY.toString(), Constants.BARRY_BDAY.toString());
 
             // Sign an author
             performCheck(performGet(client, base, PUBLISHER, API, AUTHOR, Constants.BARRY), 404);

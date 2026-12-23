@@ -17,7 +17,7 @@
         Maintain separation between the artifact id and the version to help prevent
         merge conflicts between commits changing the GA and those changing the V.
         -->
-        <version>39.0.0.Final-SNAPSHOT</version>
+        <version>43.0.0.Final-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
@@ -30,6 +30,9 @@
 
     <name>WildFly Preview: Dependency Management (Expansion Dependencies)</name>
 
+    <properties>
+        <version.io.smallrye.smallrye-fault-tolerance>7.1.1</version.io.smallrye.smallrye-fault-tolerance>
+    </properties>
 
     <dependencyManagement>
         <dependencies>
@@ -56,26 +59,68 @@
 
             <!-- Dependencies specific to this bom. Keep sorted -->
 
+            <!-- Vert.x subsystem -->
             <dependency>
-                <groupId>org.wildfly.extras.vertx</groupId>
-                <artifactId>wildfly-vertx-feature-pack-content</artifactId>
-                <version>${version.org.wildfly.vertx}</version>
-                <type>pom</type>
-                <!-- TODO when a version with https://github.com/wildfly-extras/wildfly-vertx-feature-pack/issues/57
-                     fixed is integrated, uncomment this import scope and remove the following explicit
-                     declaration of wildfly-vertx-extension. (But keep the wildfly-vertx-feature-pack-content zip!) -->
-                <!--<scope>import</scope>-->
+                <groupId>${full.maven.groupId}</groupId>
+                <artifactId>wildfly-vertx-subsystem</artifactId>
+                <version>${full.maven.version}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+
+            <!-- SmallRye Fault Tolerance -->
+            <dependency>
+                <groupId>io.smallrye</groupId>
+                <artifactId>smallrye-fault-tolerance</artifactId>
+                <version>${version.io.smallrye.smallrye-fault-tolerance}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
             </dependency>
             <dependency>
-                <groupId>org.wildfly.extras.vertx</groupId>
-                <artifactId>wildfly-vertx-extension</artifactId>
-                <version>${version.org.wildfly.vertx}</version>
+                <groupId>io.smallrye</groupId>
+                <artifactId>smallrye-fault-tolerance-api</artifactId>
+                <version>${version.io.smallrye.smallrye-fault-tolerance}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
             </dependency>
             <dependency>
-                <groupId>org.wildfly.extras.vertx</groupId>
-                <artifactId>wildfly-vertx-feature-pack-content</artifactId>
-                <version>${version.org.wildfly.vertx}</version>
-                <type>zip</type>
+                <groupId>io.smallrye</groupId>
+                <artifactId>smallrye-fault-tolerance-apiimpl</artifactId>
+                <version>${version.io.smallrye.smallrye-fault-tolerance}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+            <dependency>
+                <groupId>io.smallrye</groupId>
+                <artifactId>smallrye-fault-tolerance-autoconfig-core</artifactId>
+                <version>${version.io.smallrye.smallrye-fault-tolerance}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+            <dependency>
+                <groupId>io.smallrye</groupId>
+                <artifactId>smallrye-fault-tolerance-core</artifactId>
+                <version>${version.io.smallrye.smallrye-fault-tolerance}</version>
                 <exclusions>
                     <exclusion>
                         <groupId>*</groupId>

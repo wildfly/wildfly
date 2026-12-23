@@ -20,21 +20,26 @@ import io.smallrye.health.SmallRyeHealth;
 import org.eclipse.microprofile.health.HealthCheck;
 import org.eclipse.microprofile.health.HealthCheckResponse;
 import org.eclipse.microprofile.health.HealthCheckResponseBuilder;
+import org.jboss.as.server.deployment.AttachmentKey;
 import org.wildfly.extension.microprofile.health._private.MicroProfileHealthLogger;
+import org.wildfly.service.descriptor.NullaryServiceDescriptor;
 
 
 public class MicroProfileHealthReporter {
+    // TODO: Extract a sensible interface
+    public static final NullaryServiceDescriptor<MicroProfileHealthReporter> SERVICE_DESCRIPTOR = NullaryServiceDescriptor.of("org.wildfly.extension.microprofile.health.reporter", MicroProfileHealthReporter.class);
+    public static final AttachmentKey<MicroProfileHealthReporter> ATTACHMENT_KEY = AttachmentKey.create(MicroProfileHealthReporter.class);
 
     public static final String DOWN = "DOWN";
     public static final String UP = "UP";
     private final boolean globalDefaultProceduresDisabled;
     private final String defaultReadinessEmptyResponse;
     private final String defaultStartupEmptyResponse;
-    private final Map<HealthCheck, ClassLoader> healthChecks = new HashMap<>();
-    private final Map<HealthCheck, ClassLoader> livenessChecks = new HashMap<>();
-    private final Map<HealthCheck, ClassLoader> readinessChecks = new HashMap<>();
-    private final Map<HealthCheck, ClassLoader> startupChecks = new HashMap<>();
-    private final Map<HealthCheck, ClassLoader> serverReadinessChecks = new HashMap<>();
+    private final Map<HealthCheck, ClassLoader> healthChecks = new ConcurrentHashMap<>();
+    private final Map<HealthCheck, ClassLoader> livenessChecks = new ConcurrentHashMap<>();
+    private final Map<HealthCheck, ClassLoader> readinessChecks = new ConcurrentHashMap<>();
+    private final Map<HealthCheck, ClassLoader> startupChecks = new ConcurrentHashMap<>();
+    private final Map<HealthCheck, ClassLoader> serverReadinessChecks = new ConcurrentHashMap<>();
 
     private final HealthCheck emptyDeploymentLivenessCheck;
     private final HealthCheck emptyDeploymentReadinessCheck;

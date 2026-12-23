@@ -5,8 +5,8 @@
 
 package org.wildfly.test.integration.microprofile.jwt.propagation;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wildfly.test.integration.microprofile.jwt.TokenUtil.createKeySupplier;
 import static org.wildfly.test.integration.microprofile.jwt.TokenUtil.generateJWT;
 
@@ -21,7 +21,7 @@ import org.apache.http.util.EntityUtils;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
-import org.jboss.arquillian.junit.Arquillian;
+import org.jboss.arquillian.junit5.ArquillianExtension;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.arquillian.api.ServerSetupTask;
@@ -35,8 +35,8 @@ import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.EnterpriseArchive;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.wildfly.test.integration.microprofile.jwt.App;
 import org.wildfly.test.integration.microprofile.jwt.BaseJWTCase;
 
@@ -46,7 +46,7 @@ import org.wildfly.test.integration.microprofile.jwt.BaseJWTCase;
  *
  * @author <a href="fjuma@redhat.com">Farah Juma</a>
  */
-@RunWith(Arquillian.class)
+@ExtendWith(ArquillianExtension.class)
 @RunAsClient
 @ServerSetup({ JWTIdentityPropagationTestCase.PropagationSetup.class })
 public class JWTIdentityPropagationTestCase {
@@ -84,8 +84,6 @@ public class JWTIdentityPropagationTestCase {
     private static final String ANOTHER_EJB_SECURITY_DOMAIN = "AnotherBusinessDomain";
     private static final String ANOTHER_EJB_SECURITY_REALM = "AnotherBusinessRealm";
     private static final String ANOTHER_EJB_SECURITY_REALM_PATH = "another-business-realm-users";
-
-    private final CloseableHttpClient httpClient = HttpClientBuilder.create().build();
 
     @ArquillianResource
     private URL deploymentUrl;
@@ -318,14 +316,13 @@ public class JWTIdentityPropagationTestCase {
         HttpGet httpGet = new HttpGet(deploymentUrl.toString() + rootPath + SUBSCRIPTION);
         httpGet.addHeader(AUTHORIZATION, BEARER + " " + jwtToken);
 
-        CloseableHttpResponse httpResponse = httpClient.execute(httpGet);
-
-        assertEquals("Successful call", 200, httpResponse.getStatusLine().getStatusCode());
-        String body = EntityUtils.toString(httpResponse.getEntity());
-        // rls tmp disable   assertTrue("Call was authenticated", body.contains(expectedMessage));
-        assertTrue("expectedMessage:["+ expectedMessage +
-                "] returned msg:[" +body+ "]", body.contains(expectedMessage)); // rls debug
-        httpResponse.close();
+        try (CloseableHttpClient httpClient = HttpClientBuilder.create().build();
+             CloseableHttpResponse httpResponse = httpClient.execute(httpGet)) {
+            assertEquals(200, httpResponse.getStatusLine().getStatusCode(), "Successful call");
+            String body = EntityUtils.toString(httpResponse.getEntity());
+            assertTrue(body.contains(expectedMessage),
+                    "Call was authenticated: expectedMessage:[" + expectedMessage + "] returned msg:[" + body + "]");
+        }
     }
 
     private String getExpectedMessage(String expectedUser, boolean shouldHaveAdminRole) {
@@ -337,7 +334,6 @@ public class JWTIdentityPropagationTestCase {
         @Override
         public void setup(ManagementClient managementClient, String containerId) throws Exception {
             try (CLIWrapper cli =  new CLIWrapper(true)) {
-                rlsSetupDebugLog(cli); // rls tmp debug
                 createFilesystemRealm(cli, EJB_SECURITY_DOMAIN, EJB_SECURITY_REALM, EJB_SECURITY_REALM_PATH, EJB_SECURITY_REALM_USER, EJB_SECURITY_REALM_ADMIN_ROLE);
                 cli.sendLine(String.format("/subsystem=elytron/virtual-security-domain=%s:add(auth-method=MP-JWT,outflow-security-domains=[%s])",
                         SINGLE_DEPLOYMENT + ".ear", EJB_SECURITY_DOMAIN)); // outflow config (corresponding trust config is below)
@@ -358,27 +354,9 @@ public class JWTIdentityPropagationTestCase {
                 cli.sendLine(String.format("/subsystem=elytron/virtual-security-domain=%s:add(auth-method=MP-JWT)",
                         EAR_DEPLOYMENT_WITH_MP_JWT_SAME_DOMAIN + ".ear"));
             }
-            ServerReload.executeReloadAndWaitForCompletion(managementClient, 50000);
+            ServerReload.executeReloadAndWaitForCompletion(managementClient);
         }
 
-        // rls start
-        private void rlsSetupDebugLog(CLIWrapper cli){
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.extension.elytron:add()");
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.extension.elytron:write-attribute(name=level, value=DEBUG)");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ejb3:add()");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ejb3:write-attribute(name=level, value=TRACE)");
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.security:add()");
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.security:write-attribute(name=level, value=DEBUG)");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ee:add()");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ee:write-attribute(name=level, value=TRACE)");
-        }
-        private void rlsTearDownDebugLog(CLIWrapper cli){
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.extension.elytron:remove()");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ejb3:remove()");
-            cli.sendLine("/subsystem=logging/logger=org.wildfly.security:remove()");
-            cli.sendLine("/subsystem=logging/logger=org.jboss.as.ee:remove()");
-        }
-        // rls end
         @Override
         public void tearDown(final ManagementClient managementClient, final String containerId) throws Exception {
             try (CLIWrapper cli = new CLIWrapper(true)) {
@@ -393,13 +371,15 @@ public class JWTIdentityPropagationTestCase {
                 cli.sendLine(String.format("/subsystem=ejb3/application-security-domain=%s:remove()", EJB_SECURITY_DOMAIN));
                 cli.sendLine(String.format("/subsystem=ejb3/application-security-domain=%s:remove()", ANOTHER_EJB_SECURITY_DOMAIN));
                 cli.sendLine(String.format("/subsystem=elytron/security-domain=%s:remove()", EJB_SECURITY_DOMAIN));
+                // Remove the identity explicitly, since removing the realm leaves its file on disk
+                cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove-identity(identity=%s)", EJB_SECURITY_REALM, EJB_SECURITY_REALM_USER));
                 cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove()", EJB_SECURITY_REALM));
                 cli.sendLine(String.format("/subsystem=elytron/security-domain=%s:remove()", ANOTHER_EJB_SECURITY_DOMAIN));
+                // Remove the identity explicitly, since removing the realm leaves its file on disk
+                cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove-identity(identity=%s)", ANOTHER_EJB_SECURITY_REALM, EJB_SECURITY_REALM_USER));
                 cli.sendLine(String.format("/subsystem=elytron/filesystem-realm=%s:remove()", ANOTHER_EJB_SECURITY_REALM));
-
-                rlsTearDownDebugLog(cli); // rls debug
             }
-            ServerReload.executeReloadAndWaitForCompletion(managementClient, 50000);
+            ServerReload.executeReloadAndWaitForCompletion(managementClient);
         }
 
         private void createFilesystemRealm(CLIWrapper cli, String domainName, String realmName, String path, String user, String role) {

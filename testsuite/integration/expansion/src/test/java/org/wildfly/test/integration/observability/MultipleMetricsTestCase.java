@@ -9,11 +9,13 @@ import static org.jboss.as.controller.descriptions.ModelDescriptionConstants.SUB
 import java.io.IOException;
 import java.nio.file.Files;
 
+import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
-import org.jboss.arquillian.junit.Arquillian;
-import org.jboss.arquillian.junit.InSequence;
+import org.jboss.arquillian.junit5.ArquillianExtension;
 import org.jboss.as.arquillian.api.ContainerResource;
+import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.arquillian.container.ManagementClient;
+import org.jboss.as.arquillian.setup.SnapshotServerSetupTask;
 import org.jboss.as.controller.client.Operation;
 import org.jboss.as.controller.client.helpers.Operations;
 import org.jboss.as.test.shared.ServerReload;
@@ -21,19 +23,32 @@ import org.jboss.as.test.shared.observability.setuptasks.MicrometerSetupTask;
 import org.jboss.as.test.shared.observability.setuptasks.OpenTelemetrySetupTask;
 import org.jboss.as.test.shared.logging.LoggingUtil;
 import org.jboss.dmr.ModelNode;
-import org.junit.Assert;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.jboss.as.test.shared.util.AssumeTestGroupUtil;
+import org.jboss.shrinkwrap.api.spec.WebArchive;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 /**
  * This test examines the logging produced when multiple metrics systems are enabled. The first subsystem will log nothing,
  * but each subsequent system should log an INFO message alerting the user of the duplication. The number of messages logged
  * is the number of metrics subsystems enabled minus 1.
  */
-@RunWith(Arquillian.class)
+@ExtendWith(ArquillianExtension.class)
 @RunAsClient
+@ServerSetup(SnapshotServerSetupTask.class)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class MultipleMetricsTestCase {
     private static final String MESSAGE_PREAMBLE = "Additional metrics systems discovered";
+
+    // Dummy deployment to trigger @ServerSetup
+    @Deployment(testable = false)
+    public static WebArchive createDummyDeployment() {
+        return AssumeTestGroupUtil.emptyWar(MultipleMetricsTestCase.class.getSimpleName());
+    }
 
     private static final ModelNode ADDRESS_ROOT_LOGGER = Operations.createAddress("subsystem", "logging", "root-logger", "ROOT");
 
@@ -55,13 +70,13 @@ public class MultipleMetricsTestCase {
     private static boolean wildflyMetricsAvailable = true;
 
     @Test
-    @InSequence
+    @Order(0)
     public void setup() throws Exception {
         wildflyMetricsAvailable = Operations.isSuccessfulOutcome(executeRead(managementClient, ADDRESS_METRICS_EXTENSION));
     }
 
     @Test
-    @InSequence(1)
+    @Order(1)
     public void testWildFlyMetrics() throws Exception {
         String loggerName = "wildfly-metrics";
         try {
@@ -77,7 +92,7 @@ public class MultipleMetricsTestCase {
     }
 
     @Test
-    @InSequence(2)
+    @Order(2)
     public void testMicrometer() throws Exception {
         String loggerName = "micrometer";
         try {
@@ -93,7 +108,7 @@ public class MultipleMetricsTestCase {
     }
 
     @Test
-    @InSequence(3)
+    @Order(3)
     public void testOpenTelemetry() throws Exception {
         String loggerName = "opentelemetry";
         try {
@@ -109,7 +124,7 @@ public class MultipleMetricsTestCase {
     }
 
     @Test
-    @InSequence(4)
+    @Order(4)
     public void testAll() throws Exception {
         String loggerName = "all-metrics";
         try {
@@ -124,19 +139,12 @@ public class MultipleMetricsTestCase {
         }
     }
 
-    @Test
-    @InSequence(Integer.MAX_VALUE)
-    public void shutdown() {
-        disableOpenTelemetry();
-        disableMicrometer();
-    }
-
     private void assertExpectedCount(String loggerName, int expected) throws Exception {
         try (var lines = Files.lines(LoggingUtil.getLogPath(managementClient.getControllerClient(),
                 "file-handler", loggerName))) {
 
-            Assert.assertEquals("The list was expected not to be empty", expected,
-                    lines.filter(line -> line.contains(MESSAGE_PREAMBLE)).count());
+            Assertions.assertEquals(expected, lines.filter(line -> line.contains(MESSAGE_PREAMBLE)).count(),
+                    "The list was expected not to be empty");
         }
     }
 

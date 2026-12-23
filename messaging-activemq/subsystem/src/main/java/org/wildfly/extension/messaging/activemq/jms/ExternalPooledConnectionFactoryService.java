@@ -97,11 +97,13 @@ import org.jboss.msc.service.ServiceTarget;
 import org.jboss.msc.service.StartContext;
 import org.jboss.msc.service.StartException;
 import org.jboss.msc.service.StopContext;
+import org.jboss.tm.XAResourceRecoveryRegistry;
 import org.wildfly.common.function.ExceptionSupplier;
 import org.wildfly.extension.messaging.activemq.ExternalBrokerConfigurationService;
 import org.wildfly.extension.messaging.activemq.GroupBindingService;
 import org.wildfly.extension.messaging.activemq.JGroupsDiscoveryGroupAdd;
 import org.wildfly.extension.messaging.activemq.MessagingServices;
+import org.wildfly.extension.messaging.activemq.MessagingSubsystemRootResourceDefinition;
 import org.wildfly.extension.messaging.activemq.SocketDiscoveryGroupAdd;
 import org.wildfly.extension.messaging.activemq.TransportConfigOperationHandlers;
 import org.wildfly.extension.messaging.activemq.broadcast.BroadcastCommandDispatcherFactory;
@@ -174,6 +176,8 @@ public class ExternalPooledConnectionFactoryService implements Service<ExternalP
     private ExceptionSupplier<CredentialSource, Exception> credentialSourceSupplier;
     private final boolean createBinderService;
     private final CapabilityServiceSupport capabilityServiceSupport;
+    // Supplier of the XA resource recovery registry contributed to WildFlyRecoveryRegistry while this service is up.
+    private volatile Supplier<XAResourceRecoveryRegistry> recoveryRegistrySupplier;
 
 
     public ExternalPooledConnectionFactoryService(String name, TransportConfiguration[] connectors, DiscoveryGroupConfiguration groupConfiguration, String jgroupsClusterName,
@@ -234,6 +238,7 @@ public class ExternalPooledConnectionFactoryService implements Service<ExternalP
                 bindInfo, jndiAliases, txSupport, minPoolSize, maxPoolSize, managedConnectionPoolClassName, enlistmentTrace,
                 capabilityServiceSupport, false);
         ServiceBuilder<?> serviceBuilder = serviceTarget.addService(serviceName);
+        serviceBuilder.requires(MessagingSubsystemRootResourceDefinition.CONFIGURATION_CAPABILITY.getCapabilityServiceName());
         installService0(serviceBuilder, configuration, service, groupConfiguration, connectorsSocketBindings, sslContextNames, capabilityServiceSupport);
         return service;
     }
@@ -271,7 +276,7 @@ public class ExternalPooledConnectionFactoryService implements Service<ExternalP
             Set<String> connectorsSocketBindings,
             Set<String> sslContextNames,
             ModelNode model) throws OperationFailedException {
-        ServiceBuilder<?> serviceBuilder = context.getServiceTarget().addService(serviceName);
+        ServiceBuilder<?> serviceBuilder = context.getCapabilityServiceTarget().addService(serviceName);
         serviceBuilder.requires(context.getCapabilityServiceName(MessagingServices.LOCAL_TRANSACTION_PROVIDER_CAPABILITY, null));
         // ensures that Artemis client thread pools are not stopped before any deployment depending on a pooled-connection-factory
         serviceBuilder.requires(MessagingServices.ACTIVEMQ_CLIENT_THREAD_POOL);
@@ -512,7 +517,8 @@ public class ExternalPooledConnectionFactoryService implements Service<ExternalP
                                     activator.getCcmInjector());
             sb.requires(NamingService.SERVICE_NAME);
             sb.requires(capabilityServiceSupport.getCapabilityServiceName(MessagingServices.LOCAL_TRANSACTION_PROVIDER_CAPABILITY));
-            WildFlyRecoveryRegistry.supplier = sb.requires(capabilityServiceSupport.getCapabilityServiceName(MessagingServices.TRANSACTION_XA_RESOURCE_RECOVERY_REGISTRY_CAPABILITY));
+            recoveryRegistrySupplier = sb.requires(capabilityServiceSupport.getCapabilityServiceName(MessagingServices.TRANSACTION_XA_RESOURCE_RECOVERY_REGISTRY_CAPABILITY));
+            WildFlyRecoveryRegistry.registerSupplier(recoveryRegistrySupplier);
             sb.requires(ConnectorServices.BOOTSTRAP_CONTEXT_SERVICE.append("default"));
             sb.setInitialMode(ServiceController.Mode.PASSIVE).install();
 
@@ -632,7 +638,9 @@ public class ExternalPooledConnectionFactoryService implements Service<ExternalP
 
     @Override
     public void stop(StopContext context) {
-        // Service context takes care of this
+        // The service context tears down the installed services; deregister our recovery registry
+        // supplier so a stopped connection factory no longer contributes to XA recovery lookups.
+        WildFlyRecoveryRegistry.deregisterSupplier(recoveryRegistrySupplier);
     }
     public BroadcastCommandDispatcherFactory getCommandDispatcherFactory(String name) {
         return this.commandDispatcherFactories.get(name).get();

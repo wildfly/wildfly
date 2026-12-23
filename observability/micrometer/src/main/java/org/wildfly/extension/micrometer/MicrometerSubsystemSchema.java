@@ -42,6 +42,11 @@ public enum MicrometerSubsystemSchema implements PersistentSubsystemSchema<Micro
     }
 
 
+    /**
+     * Builds the XML description for this namespace, including only elements published in its schema.
+     *
+     * @return the XML description for this schema version
+     */
     @Override
     public PersistentResourceXMLDescription getXMLDescription() {
         PersistentResourceXMLDescription.Factory factory = factory(this);
@@ -52,11 +57,13 @@ public enum MicrometerSubsystemSchema implements PersistentSubsystemSchema<Micro
                     .setXmlElementName(OTLP_REGISTRY)
                     .build());
 
-        builder.addAttributes(MicrometerSubsystemRegistrar.ATTRIBUTES.stream())
-            .addChild(factory.builder(RESOURCE_REGISTRATION)
+        builder.addAttributes(MicrometerSubsystemRegistrar.ATTRIBUTES.stream());
+        if (this.since(VERSION_2_0_COMMUNITY)) {
+            builder.addChild(factory.builder(RESOURCE_REGISTRATION)
                 .addAttributes(PrometheusRegistryDefinitionRegistrar.ATTRIBUTES.stream())
                 .setXmlElementName(PROMETHEUS_REGISTRY)
                 .build());
+        }
 
         return builder.build();
     }

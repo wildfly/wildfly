@@ -16,7 +16,7 @@
         Maintain separation between the artifact id and the version to help prevent
         merge conflicts between commits changing the GA and those changing the V.
         -->
-        <version>39.0.0.Final-SNAPSHOT</version>
+        <version>43.0.0.Final-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
@@ -31,11 +31,19 @@
     <version>100000.0.1.TEST-SNAPSHOT</version>
 
     <properties>
-        <maven.deploy.skip>true</maven.deploy.skip>
-        <skipPublishing>${maven.deploy.skip}</skipPublishing>
+        <!-- This is a test-only artifact with a never-changing version.
+             DO NOT PUBLISH/DEPLOY IT TO A MAVEN REPOSITORY -->
+        <central.skipPublishing>true</central.skipPublishing>
     </properties>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
+
         <plugins>
             <plugin>
                 <!--
@@ -64,24 +72,20 @@
                             <packaging>jar</packaging>
                         </configuration>
                     </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.sonatype.plugins</groupId>
-                <artifactId>nxrm3-maven-plugin</artifactId>
-                <configuration>
-                    <!-- This is a test-only artifact with a never-changing version.
-                         DO NOT DEPLOY IT! -->
-                    <skipNexusStagingDeployMojo>true</skipNexusStagingDeployMojo>
-                </configuration>
-            </plugin>
-            <plugin>
-                <groupId>org.sonatype.central</groupId>
-                <artifactId>central-publishing-maven-plugin</artifactId>
-                <executions>
                     <execution>
-                        <id>injected-central-publishing</id>
-                        <phase>none</phase>
+                        <id>custom-product-conf-version-txt-install</id>
+                        <phase>install</phase>
+                        <goals>
+                            <goal>install-file</goal>
+                        </goals>
+                        <configuration>
+                            <file>${project.build.directory}/classes/version.txt</file>
+                            <groupId>${project.groupId}</groupId>
+                            <artifactId>${project.artifactId}</artifactId>
+                            <version>100000.0.1.TEST-stable-SNAPSHOT</version>
+                            <packaging>txt</packaging>
+                            <classifier>version</classifier>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>
@@ -97,7 +101,42 @@
                             <JBoss-Product-Release-Version>1.2 GA Update 1</JBoss-Product-Release-Version>
                         </manifestEntries>
                     </archive>
+                    <excludes>
+                        <exclude>version.txt</exclude>
+                    </excludes>
                 </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>parse-versions</id>
+                        <phase>initialize</phase>
+                        <goals>
+                            <goal>parse-version</goal>
+                        </goals>
+                        <configuration>
+                            <propertyPrefix>release</propertyPrefix>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>attach-version-artifact</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>attach-artifact</goal>
+                        </goals>
+                        <configuration>
+                            <artifacts>
+                                <artifact>
+                                    <file>${project.build.directory}/classes/version.txt</file>
+                                    <type>txt</type>
+                                    <classifier>version</classifier>
+                                </artifact>
+                            </artifacts>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

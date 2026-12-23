@@ -15,7 +15,7 @@ https://resteasy.dev/docs[RESTEasy {resteasyversion} documentation].
 == Jakarta RESTful Web Services Activation
 
 This section outlines the three options you have for deploying Jakarta RESTful Web Services
-applications in WildFly {wildflyVersion}. These three methods are specified in the
+applications in WildFly. These three methods are specified in the
 Jakarta RESTful Web Services 3.1 specification in section 2.3.2.
 
 [[subclassing-jakarta.ws.rs.core.application-and-using-applicationpath]]
@@ -38,7 +38,7 @@ This will make your Jakarta RESTful Web Services resources available under `/`
 
 [WARNING]
 
-Note that that the path is `/mypath` not `/mypath/*`
+Note that the path is `/mypath`, not `/mypath/*`.
 
 [[subclassing-jakarta.ws.rs.core.application-and-using-web.xml]]
 === Subclassing jakarta.ws.rs.core.Application and using web.xml
@@ -90,6 +90,21 @@ This will make your Jakarta RESTful Web Services resources available under `/`
 Note that you only have to add the mapping, not the corresponding
 servlet. The server is responsible for adding the corresponding servlet
 automatically.
+
+[[jakarta-rest-cdi-integration]]
+== Jakarta Contexts and Dependency Injection Integration
+
+This applies to xref:Different_Flavors_of_WildFly{outfilesuffix}[WildFly Preview], which provides Jakarta RESTful Web
+Services 5.0.
+
+The `@Path`, `@Provider` and `@ApplicationPath` annotations are bean defining annotations. Resources, providers and
+`jakarta.ws.rs.core.Application` subclasses are therefore CDI beans, even in an archive with
+`bean-discovery-mode="annotated"` or without a `beans.xml` file. See
+<<suppressing-implicit-bean-archives,Suppressing implicit bean archives>> for how implicit bean archives are handled.
+
+See the https://jakarta.ee/specifications/restful-ws/5.0/[Jakarta RESTful Web Services 5.0 specification] for the
+default scopes of resources and providers, and the https://resteasy.dev/docs[RESTEasy documentation] for other
+changes in the CDI integration.
 
 == Using Jackson for serialization
 

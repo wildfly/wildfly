@@ -29,11 +29,13 @@
         <module name="org.wildfly.clustering.ejb.cache"/>
         <module name="org.wildfly.clustering.ejb.infinispan"/>
         <module name="org.wildfly.clustering.ejb.spi"/>
+        <module name="org.wildfly.clustering.function"/>
         <module name="org.wildfly.clustering.infinispan.embedded.service"/>
         <module name="org.wildfly.clustering.marshalling.jboss"/>
         <module name="org.wildfly.clustering.marshalling.protostream"/>
         <module name="org.wildfly.clustering.marshalling.spi"/>
         <module name="org.wildfly.clustering.server.api"/>
+        <module name="org.wildfly.clustering.server.local"/>
         <module name="org.wildfly.clustering.server.service"/>
         <module name="org.wildfly.clustering.server.spi"/>
         <module name="org.wildfly.service"/>

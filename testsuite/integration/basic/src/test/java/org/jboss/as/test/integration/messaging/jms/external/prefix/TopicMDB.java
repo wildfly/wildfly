@@ -44,7 +44,7 @@ public class TopicMDB implements MessageListener {
 
             context.createProducer()
                     .setJMSCorrelationID(message.getJMSMessageID())
-                    .send(replyTo, message.getText());
+                    .send(replyTo, "topic:" + message.getText());
         } catch (Exception e) {
             e.printStackTrace();
         }

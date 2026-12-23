@@ -65,7 +65,7 @@ final class ConsoleRedirectService implements Service {
         host.unregisterHandler(CONSOLE_PATH);
     }
 
-    private static class ConsoleRedirectHandler implements HttpHandler {
+    static class ConsoleRedirectHandler implements HttpHandler {
         private static final int DEFAULT_PORT = 80;
         private static final String HTTP = "http";
         private static final String HTTPS = "https";
@@ -114,7 +114,7 @@ final class ConsoleRedirectService implements Service {
             return new URI(scheme, null, hostname, p, CONSOLE_PATH, null, null).toString();
         }
 
-        private String getRedirectHostname(final InetAddress managementAddress, final HttpServerExchange exchange) {
+        static String getRedirectHostname(final InetAddress managementAddress, final HttpServerExchange exchange) {
             InetAddress destinationAddress = exchange.getDestinationAddress().getAddress();
 
             if (destinationAddress == null && exchange.getDestinationAddress().isUnresolved()) {
@@ -123,14 +123,10 @@ final class ConsoleRedirectService implements Service {
 
             // If hosts are equal use the host from the header
             if (managementAddress.equals(destinationAddress) || managementAddress.isAnyLocalAddress()) {
-                String hostname = exchange.getRequestHeaders().getFirst(Headers.HOST);
-                if (hostname != null) {
-                    // Remove the port if it exists
-                    final int portPos = hostname.indexOf(':');
-                    if (portPos > 0) {
-                        hostname = hostname.substring(0, portPos);
-                    }
-                    return hostname;
+                if (exchange.getRequestHeaders().contains(Headers.HOST)) {
+                    // Removes the port and, for an IPv6 literal, the enclosing brackets, which
+                    // java.net.URI adds back when the redirect URI is assembled
+                    return exchange.getHostName();
                 }
             }
 

@@ -16,7 +16,7 @@
         Maintain separation between the artifact id and the version to help prevent
         merge conflicts between commits changing the GA and those changing the V.
         -->
-        <version>39.0.0.Final-SNAPSHOT</version>
+        <version>43.0.0.Final-SNAPSHOT</version>
     </parent>
 
     <!-- ********************************************************************************** -->
@@ -41,6 +41,26 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>${ee.maven.groupId}</groupId>
+            <artifactId>wildfly-testsuite-shared</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.wildfly.core</groupId>
+            <artifactId>wildfly-deployment-repository</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.wildfly.core</groupId>
+            <artifactId>wildfly-domain-management</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <!-- These seem to be required first so that jbossws-cxf-client ends up on the class path first. Also required for Java 11 -->
         <dependency>
             <groupId>jakarta.activation</groupId>
@@ -113,7 +133,7 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.apache.activemq</groupId>
+            <groupId>org.apache.artemis</groupId>
             <artifactId>artemis-commons</artifactId>
             <scope>test</scope>
         </dependency>
@@ -226,7 +246,7 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.apache.activemq</groupId>
+            <groupId>org.apache.artemis</groupId>
             <artifactId>artemis-core-client</artifactId>
             <scope>test</scope>
         </dependency>
@@ -341,8 +361,8 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.wildfly.channels</groupId>
-            <artifactId>wildfly-ee</artifactId>
+            <groupId>${channels.maven.groupId}</groupId>
+            <artifactId>${testsuite.ee.only.channel.artifactId}</artifactId>
             <version>${ee.maven.version}</version>
             <type>yaml</type>
             <classifier>manifest</classifier>
@@ -383,7 +403,6 @@
             <plugin>
                 <groupId>org.wildfly.plugins</groupId>
                 <artifactId>wildfly-maven-plugin</artifactId>
-                <version>${version.org.wildfly.plugin}</version>
                 <executions>
                     <execution>
                         <id>ts.config-as.configure-wildfly</id>
@@ -431,7 +450,7 @@
                                 <channel>
                                     <manifest>
                                         <groupId>${channels.maven.groupId}</groupId>
-                                        <artifactId>wildfly-ee</artifactId>
+                                        <artifactId>${testsuite.ee.only.channel.artifactId}</artifactId>
                                         <version>${ee.maven.version}</version>
                                     </manifest>
                                 </channel>
@@ -444,7 +463,7 @@
                             <feature-packs>
                                 <feature-pack>
                                     <groupId>${ee.maven.groupId}</groupId>
-                                    <artifactId>wildfly-ee-galleon-pack</artifactId>
+                                    <artifactId>${testsuite.ee.only.feature.pack.artifactId}</artifactId>
                                     <version>${ee.maven.version}</version>
                                 </feature-pack>
                             </feature-packs>
@@ -483,7 +502,7 @@
                 <executions>
                     <!-- Provision an installation not using a channel to check that
                          channel-based provisioning provides the same results as provisioning
-                         from the version included in the feature pack. -->
+                         from the version included in the feature-pack. -->
                     <execution>
                         <id>channel-provisioning-comparison</id>
                         <goals>
@@ -501,7 +520,7 @@
                             <feature-packs>
                                 <feature-pack>
                                     <groupId>${ee.maven.groupId}</groupId>
-                                    <artifactId>wildfly-ee-galleon-pack</artifactId>
+                                    <artifactId>${testsuite.ee.only.feature.pack.artifactId}</artifactId>
                                     <version>${ee.maven.version}</version>
                                     <included-packages>
                                         <name>docs.examples.configs</name>
@@ -586,16 +605,16 @@
                         <javax.net.ssl.keyStore>${basedir}/target/test-classes/ejb3/ssl/jbossClient.keystore</javax.net.ssl.keyStore>
                         <javax.net.ssl.trustStorePassword>clientPassword</javax.net.ssl.trustStorePassword>
                         <javax.net.ssl.keyStorePassword>clientPassword</javax.net.ssl.keyStorePassword>
-                        <!-- EJB client library hack, see WFLY-4973-->
-                        <org.jboss.ejb.client.wildfly-testsuite-hack>true</org.jboss.ejb.client.wildfly-testsuite-hack>
                         <node0>${node0}</node0>
                         <node1>${node1}</node1>
                         <node2>${node2}</node2>
                         <node3>${node3}</node3>
                         <mcast>${mcast}</mcast>
                         <multichannel.jboss.home>${multichannel.jboss.home}</multichannel.jboss.home>
+                        <multichannel.ee.feature.pack.artifactId>${testsuite.ee.only.feature.pack.artifactId}</multichannel.ee.feature.pack.artifactId>
                         <oidc.jboss.home>${oidc.jboss.home}</oidc.jboss.home>
-                        <ee.dist.output.dir>ee-dist/target/${server.output.dir.prefix}-${server.output.dir.version}</ee.dist.output.dir>
+                        <!-- Tell ProvisioningConsistenceTestCase the location of the pre-built server -->
+                        <ee.dist.output.dir>${testsuite.default.build.project.root}ee-dist/target/${server.output.dir.prefix}-${server.output.dir.qualifier}${server.output.dir.version}</ee.dist.output.dir>
                         <build.output.dir>${wildfly.build.output.dir}</build.output.dir>
                     </systemPropertyVariables>
                 </configuration>
@@ -656,7 +675,6 @@
                     <plugin>
                         <groupId>org.wildfly.plugins</groupId>
                         <artifactId>wildfly-maven-plugin</artifactId>
-                        <version>${version.org.wildfly.plugin}</version>
                         <executions>
                             <execution>
                                 <phase>none</phase>
@@ -690,20 +708,6 @@
             <activation>
                 <property>
                     <name>external.wildfly.channels</name>
-                </property>
-            </activation>
-            <properties>
-                <!-- Disable channel-provisioning executions to avoid interference between external settings and the test -->
-                <channel.provisioning.phase>none</channel.provisioning.phase>
-                <!-- Stop arquillian blowing up on a non-existent dir for an arquillian.xml config -->
-                <multichannel.jboss.home>${project.build.directory}/wildfly</multichannel.jboss.home>
-            </properties>
-        </profile>
-        <profile>
-            <id>internal.wildfly.channels</id>
-            <activation>
-                <property>
-                    <name>internal.wildfly.channels</name>
                 </property>
             </activation>
             <properties>

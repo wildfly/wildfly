@@ -20,6 +20,7 @@
         <module name="com.fasterxml.jackson.core.jackson-databind"/>
         <module name="org.wildfly.common"/>
         <module name="org.wildfly.security.elytron-jose-jwk"/>
+        <module name="org.wildfly.security.elytron-jose-jwks"/>
         <module name="org.wildfly.security.elytron-jose-util"/>
         <module name="org.wildfly.security.elytron-private"/>
         <module name="org.apache.httpcomponents.core"/>

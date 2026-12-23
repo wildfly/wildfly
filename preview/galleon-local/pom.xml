@@ -16,38 +16,35 @@
         Maintain separation between the artifact id and the version to help prevent
         merge conflicts between commits changing the GA and those changing the V.
         -->
-        <version>39.0.0.Final-SNAPSHOT</version>
+        <version>43.0.0.Final-SNAPSHOT</version>
     </parent>
 
     <artifactId>wildfly-preview-feature-pack-galleon-local</artifactId>
 
-    <name>WildFly Preview: Feature Pack Local Galleon Content</name>
+    <name>WildFly Preview: Feature-Pack Local Galleon Content</name>
     <description>
-        Content for the wildfly-preview feature pack that can only be used in that feature pack
-        and not in the wildfly feature pack
+        Content for the wildfly-preview feature-pack that can only be used in that feature-pack
+        and not in the wildfly feature-pack
     </description>
     <packaging>pom</packaging>
 
     <dependencies>
+
         <dependency>
-            <groupId>io.undertow</groupId>
-            <artifactId>undertow-core</artifactId>
+            <groupId>jakarta.cdi</groupId>
+            <artifactId>jakarta.cdi-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.undertow.ee</groupId>
-            <artifactId>undertow-servlet</artifactId>
+            <groupId>jakarta.cdi</groupId>
+            <artifactId>jakarta.cdi-el-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.undertow.ee</groupId>
-            <artifactId>undertow-websockets</artifactId>
+            <groupId>jakarta.cdi</groupId>
+            <artifactId>jakarta.cdi-lang-model-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>${ee.maven.groupId}</groupId>
-            <artifactId>jipijapa-hibernate7</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.enterprise</groupId>
-            <artifactId>jakarta.enterprise.cdi-el-api</artifactId>
+            <groupId>jakarta.json.bind</groupId>
+            <artifactId>jakarta.json.bind-api</artifactId>
         </dependency>
 
         <dependency>
@@ -56,31 +53,8 @@
         </dependency>
 
         <dependency>
-            <groupId>org.glassfish.concurro</groupId>
-            <artifactId>concurro</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>org.glassfish.soteria</groupId>
-            <artifactId>soteria</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.glassfish.soteria</groupId>
-            <artifactId>soteria.spi.bean.decorator.weld</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>org.hibernate.models</groupId>
-            <artifactId>hibernate-models</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.hibernate.models</groupId>
-            <artifactId>hibernate-models-jandex</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>org.hibernate.orm</groupId>
-            <artifactId>hibernate-scan-jandex</artifactId>
+            <groupId>org.eclipse.yasson</groupId>
+            <artifactId>yasson</artifactId>
         </dependency>
 
         <dependency>
@@ -89,19 +63,36 @@
         </dependency>
 
         <dependency>
-            <groupId>org.jboss.spec.jakarta.el</groupId>
-            <artifactId>jakarta.el-api</artifactId>
+            <groupId>org.jboss.weld</groupId>
+            <artifactId>weld-api</artifactId>
         </dependency>
-
         <dependency>
-            <groupId>org.wildfly.clustering</groupId>
-            <artifactId>wildfly-clustering-session-container-servlet-6.1</artifactId>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
+            <groupId>org.jboss.weld</groupId>
+            <artifactId>weld-core-impl</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.weld</groupId>
+            <artifactId>weld-lite-extension-translator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.weld.module</groupId>
+            <artifactId>weld-ejb</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.weld.module</groupId>
+            <artifactId>weld-jsf</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.weld.module</groupId>
+            <artifactId>weld-jta</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.weld</groupId>
+            <artifactId>weld-spi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.weld.module</groupId>
+            <artifactId>weld-web</artifactId>
         </dependency>
 
         <dependency>
@@ -114,14 +105,10 @@
             <artifactId>transformer</artifactId>
         </dependency>
 
+        <!-- Vert.x subsystem -->
         <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>wildfly-concurrency-impl-31</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>${ee.maven.groupId}</groupId>
-            <artifactId>wildfly-concurrency-spi</artifactId>
+            <groupId>${full.maven.groupId}</groupId>
+            <artifactId>wildfly-vertx-subsystem</artifactId>
         </dependency>
 
         <dependency>
@@ -131,8 +118,9 @@
 
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>persistence-cdi-extension</artifactId>
-            <version>${project.version}</version>
+            <artifactId>wildfly-preview-feature-pack-product-conf</artifactId>
+            <classifier>version</classifier>
+            <type>txt</type>
         </dependency>
 
     </dependencies>

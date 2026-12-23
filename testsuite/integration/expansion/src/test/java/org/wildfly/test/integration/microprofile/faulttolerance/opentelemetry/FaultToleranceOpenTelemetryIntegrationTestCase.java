@@ -6,6 +6,7 @@
 package org.wildfly.test.integration.microprofile.faulttolerance.opentelemetry;
 
 import java.net.URL;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -13,7 +14,7 @@ import org.arquillian.testcontainers.api.Testcontainer;
 import org.arquillian.testcontainers.api.TestcontainersRequired;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.RunAsClient;
-import org.jboss.arquillian.junit.Arquillian;
+import org.jboss.arquillian.junit5.ArquillianExtension;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.test.integration.common.HttpRequest;
@@ -25,11 +26,12 @@ import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
-import org.junit.Assert;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.wildfly.test.integration.microprofile.faulttolerance.micrometer.FaultToleranceMicrometerIntegrationTestCase;
 import org.wildfly.test.integration.microprofile.faulttolerance.micrometer.deployment.FaultTolerantApplication;
+import org.wildfly.test.integration.microprofile.faulttolerance.micrometer.deployment.TimeoutService;
 
 /**
  * Test case to verify basic SmallRye Fault Tolerance integration with MicroProfile Telemetry Metrics.
@@ -38,7 +40,7 @@ import org.wildfly.test.integration.microprofile.faulttolerance.micrometer.deplo
  *
  * @author Radoslav Husar
  */
-@RunWith(Arquillian.class)
+@ExtendWith(ArquillianExtension.class)
 @RunAsClient
 @TestcontainersRequired
 // This test case does not use Micrometer *but* we enable it to verify CompoundMetricsProvider functionality in WF
@@ -67,6 +69,11 @@ public class FaultToleranceOpenTelemetryIntegrationTestCase {
     @ArquillianResource
     private URL url;
 
+    /**
+     * Verifies native OpenTelemetry counters while Micrometer is also enabled, so its exports cannot mask failures.
+     *
+     * @throws Exception if a request or metric collection fails
+     */
     @Test
     public void test() throws Exception {
         // First make requests
@@ -75,30 +82,39 @@ public class FaultToleranceOpenTelemetryIntegrationTestCase {
         }
 
         otelCollector.assertMetrics(metrics -> {
+            // OpenTelemetry 1.67 adds service.instance.id (Prometheus "instance"), changing series order.
+            // Micrometer exports the same names with zero-valued outcomes, so select the native scope and method explicitly.
+            List<PrometheusMetric> timeoutServiceMetrics = metrics.stream()
+                    .filter(metric -> "io.smallrye.opentelemetry".equals(metric.getTags().get("otel_scope_name")))
+                    .filter(metric -> (TimeoutService.class.getName() + ".alwaysTimeout").equals(metric.getTags().get("method")))
+                    .toList();
             Optional<PrometheusMetric> prometheusMetric;
 
             // First verify total invocation count for the method + value returned + fallback applied
-            prometheusMetric = metrics.stream().filter(metric -> metric.getKey().equals("ft_invocations_total")).findFirst();
-            Assert.assertTrue(prometheusMetric.isPresent());
-            Assert.assertEquals(INVOCATION_COUNT, Integer.parseInt(prometheusMetric.get().getValue()), 0);
+            prometheusMetric = timeoutServiceMetrics.stream()
+                    .filter(metric -> metric.getKey().equals("ft_invocations_total"))
+                    .filter(metric -> "valueReturned".equals(metric.getTags().get("result")))
+                    .filter(metric -> "applied".equals(metric.getTags().get("fallback")))
+                    .findFirst();
+            Assertions.assertTrue(prometheusMetric.isPresent());
+            Assertions.assertEquals(INVOCATION_COUNT, Integer.parseInt(prometheusMetric.get().getValue()), 0);
 
 
             // Verify the number of timeouts being equal to the number of invocations
-            prometheusMetric = metrics.stream()
+            prometheusMetric = timeoutServiceMetrics.stream()
                     .filter(metric -> metric.getKey().equals("ft_timeout_calls_total"))
                     .filter(metric -> Boolean.TRUE.toString().equalsIgnoreCase(metric.getTags().get("timedOut")))
                     .findFirst();
-            Assert.assertTrue(prometheusMetric.isPresent());
-            Assert.assertEquals(INVOCATION_COUNT, Integer.parseInt(prometheusMetric.get().getValue()), 0);
+            Assertions.assertTrue(prometheusMetric.isPresent());
+            Assertions.assertEquals(INVOCATION_COUNT, Integer.parseInt(prometheusMetric.get().getValue()), 0);
 
 
-            // Verify the number of successful invocations to be none, since it always fails
-            prometheusMetric = metrics.stream()
+            // OpenTelemetry may omit unused label combinations, so an absent timedOut=false series also means zero.
+            prometheusMetric = timeoutServiceMetrics.stream()
                     .filter(metric -> metric.getKey().equals("ft_timeout_calls_total"))
                     .filter(metric -> Boolean.FALSE.toString().equalsIgnoreCase(metric.getTags().get("timedOut")))
                     .findFirst();
-            Assert.assertTrue(prometheusMetric.isPresent());
-            Assert.assertEquals(0, Integer.parseInt(prometheusMetric.get().getValue()), 0);
+            prometheusMetric.ifPresent(metric -> Assertions.assertEquals(0, Integer.parseInt(metric.getValue())));
         });
     }
 

@@ -5,34 +5,32 @@
 package org.wildfly.extension.clustering.server.dispatcher;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import org.infinispan.protostream.ImmutableSerializationContext;
 import org.jboss.as.controller.ServiceNameFactory;
+import org.jboss.as.controller.management.Capabilities;
 import org.jboss.as.server.Services;
 import org.jboss.marshalling.MarshallingConfiguration;
 import org.jboss.marshalling.ModularClassResolver;
 import org.jboss.modules.ModuleLoader;
 import org.jgroups.JChannel;
 import org.jgroups.Message;
-import org.wildfly.clustering.function.Consumer;
 import org.wildfly.clustering.jgroups.spi.ChannelFactory;
 import org.wildfly.clustering.jgroups.spi.ForkChannelFactory;
 import org.wildfly.clustering.marshalling.ByteBufferMarshaller;
 import org.wildfly.clustering.marshalling.jboss.JBossByteBufferMarshaller;
 import org.wildfly.clustering.marshalling.jboss.MarshallingConfigurationBuilder;
-import org.wildfly.clustering.marshalling.protostream.DefaultSerializationContext;
+import org.wildfly.clustering.marshalling.protostream.ImmutableSerializationContext;
 import org.wildfly.clustering.marshalling.protostream.ProtoStreamByteBufferMarshaller;
-import org.wildfly.clustering.marshalling.protostream.ProtoStreamMarshaller;
-import org.wildfly.clustering.marshalling.protostream.SerializationContextBuilder;
-import org.wildfly.clustering.marshalling.protostream.modules.ModuleClassLoaderMarshaller;
+import org.wildfly.clustering.marshalling.protostream.ProtoStreamConfiguration;
+import org.wildfly.clustering.marshalling.protostream.modules.ModuleClassResolver;
 import org.wildfly.clustering.server.dispatcher.Command;
 import org.wildfly.clustering.server.jgroups.dispatcher.ChannelCommandDispatcherFactory;
 import org.wildfly.clustering.server.jgroups.dispatcher.JChannelCommandDispatcherFactory;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
+import org.wildfly.service.BlockingLifecycle;
 import org.wildfly.service.Installer.StartWhen;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
@@ -52,15 +50,8 @@ public enum ChannelCommandDispatcherFactoryServiceInstallerFactory implements Fu
             @Override
             public ByteBufferMarshaller apply(ClassLoader loader) {
                 // Use protostream if any Command marshallers exist
-                AtomicBoolean supportsProtoStream = new AtomicBoolean(false);
-                ImmutableSerializationContext context = SerializationContextBuilder.newInstance(new ModuleClassLoaderMarshaller(moduleLoader.get()), ctx -> new DefaultSerializationContext(ctx) {
-                    @Override
-                    public void registerMarshaller(ProtoStreamMarshaller<?> marshaller) {
-                        supportsProtoStream.compareAndSet(false, Command.class.isAssignableFrom(marshaller.getJavaClass()));
-                        super.registerMarshaller(marshaller);
-                    }
-                }).load(loader).build();
-                if (supportsProtoStream.get()) {
+                ImmutableSerializationContext context = ImmutableSerializationContext.Builder.with(ProtoStreamConfiguration.Builder.with(new ModuleClassResolver(moduleLoader.get())).build()).load(loader).build();
+                if (context.stream().anyMatch(Command.class::isAssignableFrom)) {
                     return new ProtoStreamByteBufferMarshaller(context);
                 }
                 MarshallingConfigurationBuilder builder = MarshallingConfigurationBuilder.newInstance(ModularClassResolver.getInstance(moduleLoader.get())).load(loader);
@@ -78,7 +69,7 @@ public enum ChannelCommandDispatcherFactoryServiceInstallerFactory implements Fu
             @Override
             public ByteBufferMarshaller getMarshaller() {
                 ClassLoader loader = channelFactory.get().getConfiguration().getChannelConfiguration().getModule().getClassLoader();
-                return new ProtoStreamByteBufferMarshaller(SerializationContextBuilder.newInstance(new ModuleClassLoaderMarshaller(moduleLoader.get())).load(loader).build());
+                return new ProtoStreamByteBufferMarshaller(ImmutableSerializationContext.Builder.with(ProtoStreamConfiguration.Builder.with(new ModuleClassResolver(moduleLoader.get())).build()).load(loader).build());
             }
 
             @Override
@@ -97,11 +88,10 @@ public enum ChannelCommandDispatcherFactoryServiceInstallerFactory implements Fu
                 return new JChannelCommandDispatcherFactory(configuration);
             }
         };
-        return ServiceInstaller.builder(factory)
+        return ServiceInstaller.BlockingBuilder.of(factory, ServiceDependency.on(Capabilities.MANAGEMENT_EXECUTOR))
                 .provides(ServiceNameFactory.resolveServiceName(ClusteringServiceDescriptor.COMMAND_DISPATCHER_FACTORY, name))
                 .requires(List.of(channelFactory, moduleLoader))
-                .onStop(Consumer.close())
-                .blocking()
+                .withLifecycle(BlockingLifecycle.autoClose())
                 .startWhen(StartWhen.AVAILABLE)
                 .build();
     }

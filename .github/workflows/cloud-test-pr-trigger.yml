@@ -8,6 +8,7 @@ on:
       - "docs/**"
       - ".github/workflows/build-manual.yml"
       - ".github/workflows/shared-wildfly-build.yml"
+      - ".github/wildfly-bot.yml"
       - '.gitattributes'
       - '.gitignore'
       - '.gitleaks.toml'
@@ -15,8 +16,6 @@ on:
       - 'build.sh'
       - "CODE_OF_CONDUCT.md"
       - "CONTRIBUTING.md"
-      - "integration-tests.bat"
-      - "integration-tests.sh"
       - "LICENSE.txt"
       - "mvnw"
       - "mvnw.cmd"
@@ -42,7 +41,7 @@ jobs:
         echo "GITHUB_SHA_FOR_PR=${{ github.sha }}" >> .job-env
         echo "GITHUB_EVENT_PULL_REQUEST_HEAD_SHA=${{ github.event.pull_request.head.sha }}" >> .job-env
         cat .job-env
-    - uses: actions/upload-artifact@v6
+    - uses: actions/upload-artifact@v7
       with:
         name: .job-env
         path: .job-env

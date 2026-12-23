@@ -14,8 +14,8 @@ import org.infinispan.Cache;
 import org.wildfly.clustering.cache.CacheEntryMutator;
 import org.wildfly.clustering.cache.CacheEntryMutatorFactory;
 import org.wildfly.clustering.ejb.bean.BeanInstance;
-import org.wildfly.clustering.ejb.bean.BeanMetaData;
 import org.wildfly.clustering.ejb.bean.ImmutableBeanMetaData;
+import org.wildfly.clustering.ejb.cache.bean.BeanMetaData;
 import org.wildfly.clustering.ejb.cache.bean.BeanMetaDataEntryFunction;
 import org.wildfly.clustering.ejb.cache.bean.BeanMetaDataFactory;
 import org.wildfly.clustering.ejb.cache.bean.BeanMetaDataKey;
@@ -69,7 +69,7 @@ public class InfinispanBeanMetaDataFactory<K> implements BeanMetaDataFactory<K, 
 
     @Override
     public CompletionStage<Void> removeAsync(K id) {
-        return this.writeOnlyCache.removeAsync(new InfinispanBeanMetaDataKey<>(id)).thenAccept(Consumer.empty());
+        return this.writeOnlyCache.removeAsync(new InfinispanBeanMetaDataKey<>(id)).thenAccept(Consumer.of());
     }
 
     @Override

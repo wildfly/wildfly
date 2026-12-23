@@ -1,4 +1,16 @@
 wildfly:
+  skip:
+    format:
+      title:
+        - "^Pulls$"
+        - "^Aggregate\\s+PR$"
+      body: "(?i)no\\s+(?:jira|issue)\\s+(?:required|needed)"
+    rules:
+      title:
+        - "^Pulls$"
+        - "^Aggregate\\s+PR$"
+      body: "(?i)no\\s+reviews?\\s+(?:required|needed)"
+
   rules:
     - id: appclient
       directories: [ appclient ]
@@ -19,6 +31,10 @@ wildfly:
       notify:
         - pferraro
         - rhusar
+
+    - id: concurrency
+      directories: [ concurrency ]
+      notify: [ emmartins ]
 
     - id: connector
       directories: [ connector ]
@@ -44,11 +60,17 @@ wildfly:
         - health
         - microprofile/health-smallrye
         - testsuite/integration/microprofile-tck/health
-      notify: [ xstefank ]
+      notify: [ pferraro ]
 
     - id: iiop
-      directories: [ iiop-openjdk ]
+      directories:
+        - iiop-openjdk
+        - testsuite/integration/iiop
       notify: [ tadamski ]
+
+    - id: jakarta-data
+      directories: [ jakarta-data ]
+      notify: [ scottmarlow ]
 
     - id: jaxrs
       directories: [ jaxrs ]
@@ -71,7 +93,9 @@ wildfly:
       notify: [ yersan ]
 
     - id: messaging-activemq
-      directories: [ messaging-activemq ]
+      directories:
+        - messaging-activemq
+        - testsuite/integration/hornetq-client
       notify: [ ehsavoie ]
 
     - id: metrics
@@ -84,7 +108,7 @@ wildfly:
         - observability/micrometer-api
       notify: [ jasondlee ]
       
-    - id: opentelemtry
+    - id: opentelemetry
       directories:
         - observability/opentelemetry
         - observability/opentelemetry-api
@@ -198,11 +222,6 @@ wildfly:
         - testsuite/integration/vdx
       notify: [ bstansberry ]
       
-    - id: testsuite-ws
-      directories:
-        - testsuite/integration/ws
-      notify: [ ropalka ]
-      
     - id: testsuite-mixed-domain
       directories:
         - testsuite/mixed-domain
@@ -224,8 +243,10 @@ wildfly:
       notify: [ pferraro, fl4via, ropalka ]
 
     - id: webservices
-      directories: [ webservices ]
-      notify: [ ropalka ]
+      directories:
+        - webservices
+        - testsuite/integration/ws
+      notify: [ fabiobrz ]
 
     - id: weld
       directories: [ weld ]
@@ -236,15 +257,15 @@ wildfly:
       notify: [ mmusgrov ]
 
   emails:
-    - mstefank@redhat.com
+    - mskaceli@redhat.com
     - pberan@redhat.com
     - khermano@redhat.com
     - mjusko@redhat.com
     - brian.stansberry@redhat.com
-  
+
   format:
     description:
       regexes:
-        - pattern: "https://issues.redhat.com/browse/WFLY-\\d+"
-          message: "The description must contain a link to the JIRA issue \n(https://issues.redhat.com/browse/WFLY-XYZ)"
+        - pattern: "https://redhat.atlassian.net/browse/WFLY-\\d+"
+          failMessage: "The description must contain a link to the JIRA issue \n(https://redhat.atlassian.net/browse/WFLY-XYZ)"
 

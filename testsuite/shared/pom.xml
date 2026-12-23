@@ -16,7 +16,7 @@
         Maintain separation between the artifact id and the version to help prevent
         merge conflicts between commits changing the GA and those changing the V.
         -->
-        <version>39.0.0.Final-SNAPSHOT</version>
+        <version>43.0.0.Final-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
@@ -24,13 +24,9 @@
     <packaging>jar</packaging>
 
     <name>WildFly Test Suite: Shared</name>
-
-    <properties>
-        <!-- Don't try to deploy the module -->
-        <maven.deploy.skip>true</maven.deploy.skip>
-        <skipNexusStagingDeployMojo>true</skipNexusStagingDeployMojo>
-        <skipPublishing>${maven.deploy.skip}</skipPublishing>
-    </properties>
+    <description>
+        Test utilities for shared used across testsuite modules in the main WildFly repo. Not for use elsewhere.
+    </description>
 
     <dependencyManagement>
         <dependencies>
@@ -52,6 +48,27 @@
     </dependencyManagement>
 
     <dependencies>
+        <!-- n.b. while this catch-all module is a dependency hell (e.g. JUnit 4 base classes and JUnit 5), fear not, this dependency is managed with * exclusion,
+         so anything used from a module that imports this still has to be explicit about its real dependencies.
+         All assertions in this module are `org.assertj` so they are reusable regardless of the actual testing framework. -->
+
+        <!-- Testing dependencies -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${version.org.junit}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>compile</scope>
+        </dependency>
 
         <dependency>
             <groupId>commons-codec</groupId>
@@ -129,11 +146,6 @@
             <groupId>org.wildfly.arquillian</groupId>
             <artifactId>wildfly-arquillian-container-managed</artifactId>
         </dependency>
-        <dependency>
-            <groupId>junit</groupId>
-            <artifactId>junit</artifactId>
-            <scope>compile</scope>
-        </dependency>
 
         <dependency>
             <groupId>org.jboss.arquillian.junit</groupId>
@@ -148,20 +160,25 @@
         </dependency>
 
         <dependency>
-            <groupId>org.apache.activemq</groupId>
+            <groupId>org.apache.artemis</groupId>
             <artifactId>artemis-commons</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.apache.activemq</groupId>
+            <groupId>org.apache.artemis</groupId>
             <artifactId>artemis-core-client</artifactId>
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>org.apache.activemq</groupId>
+            <groupId>org.apache.artemis</groupId>
+            <artifactId>artemis-journal</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.artemis</groupId>
             <artifactId>artemis-jakarta-client</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.apache.activemq</groupId>
+            <groupId>org.apache.artemis</groupId>
             <artifactId>artemis-server</artifactId>
         </dependency>
 
@@ -285,21 +302,13 @@
             <scope>compile</scope>
         </dependency>
 
-        <!-- test -->
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <version>${version.org.junit}</version>
-            <scope>test</scope>
-        </dependency>
-
     </dependencies>
 
     <build>
         <plugins>
             <plugin>
-                <!-- This enforcer.skip property was set to true in the properties. However this doesn't work if the
-                     property is passed on the command line. Therefore we need to explicitly skip it.
+                <!-- This enforcer.skip property was set to true in the properties. However, this doesn't work if the
+                     property is passed on the command line. Therefore, we need to explicitly skip it.
                 -->
                 <!-- Arquillian dependency versions -->
                 <artifactId>maven-enforcer-plugin</artifactId>

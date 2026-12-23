@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -19,4 +19,4 @@ jobs:
         env:
           GITHUB_BASE_REF: '${{ github.base_ref }}'
         shell: bash
-        run: bash check_logging.sh
+        run: bash .github/scripts/check_logging.sh
