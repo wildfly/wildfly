@@ -70,6 +70,11 @@
         </dependency>
         <dependency>
             <groupId>io.rest-assured</groupId>
+            <artifactId>json-path-gpath</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.rest-assured</groupId>
             <artifactId>rest-assured</artifactId>
             <scope>test</scope>
             <exclusions>
@@ -144,8 +149,8 @@
                         <dependency>${ts.microprofile-tck-tests-dependency}</dependency>
                     </dependenciesToScan>
                     <systemPropertyVariables>
-                        <microprofile.jvm.args>${microprofile.jvm.args}</microprofile.jvm.args>
-                        <test.url>http://localhost:8080</test.url>
+                        <microprofile.jvm.args>${microprofile.jvm.args} ${jvm.args.ip.server}</microprofile.jvm.args>
+                        <test.url>http://${node0.escaped}:8080</test.url>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
