@@ -45,6 +45,35 @@ public class SubsystemParsingTestCase extends AbstractSubsystemSchemaTest<OpenTe
         Assert.assertThrows(XMLStreamException.class, () -> this.parse(readResource("invalid-exporter.xml")));
     }
 
+    /**
+     * Verifies that the legacy namespace still accepts an explicit Jaeger exporter.
+     */
+    @Test
+    public void testJaegerExporterInVersion1_0() throws XMLStreamException {
+        String xml = "<subsystem xmlns=\"urn:wildfly:opentelemetry:1.0\"><exporter type=\"jaeger\"/></subsystem>";
+        Assert.assertEquals("jaeger", this.parse(xml).get(0).get("exporter-type").asString());
+    }
+
+    /**
+     * Verifies that the legacy exporter default applies with or without an exporter element.
+     */
+    @Test
+    public void testJaegerDefaultInVersion1_0() throws XMLStreamException {
+        String xml = "<subsystem xmlns=\"urn:wildfly:opentelemetry:1.0\"><exporter/></subsystem>";
+        Assert.assertEquals("jaeger", this.parse(xml).get(0).get("exporter-type").asString());
+        String emptySubsystem = "<subsystem xmlns=\"urn:wildfly:opentelemetry:1.0\"/>";
+        Assert.assertEquals("jaeger", this.parse(emptySubsystem).get(0).get("exporter-type").asString());
+    }
+
+    /**
+     * Verifies that parsing defers Jaeger exporter validation to the subsystem.
+     */
+    @Test
+    public void testJaegerExporterInVersion1_1() throws XMLStreamException {
+        String xml = "<subsystem xmlns=\"urn:wildfly:opentelemetry:1.1\"><exporter type=\"jaeger\"/></subsystem>";
+        Assert.assertEquals("jaeger", this.parse(xml).get(0).get("exporter-type").asString());
+    }
+
     @Test
     public void testInvalidSampler() throws Exception {
         Assert.assertThrows(XMLStreamException.class, () -> this.parse(readResource("invalid-sampler.xml")));
