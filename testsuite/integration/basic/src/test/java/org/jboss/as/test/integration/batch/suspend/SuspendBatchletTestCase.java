@@ -20,6 +20,7 @@ import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
+import org.jboss.as.server.suspend.SuspensionStateProvider;
 import org.jboss.as.test.integration.batch.common.AbstractBatchTestCase;
 import org.jboss.as.test.shared.PermissionUtils;
 import org.jboss.as.test.shared.ServerOperation;
@@ -46,7 +47,7 @@ public class SuspendBatchletTestCase extends AbstractBatchTestCase {
     @Deployment
     public static WebArchive createDeployment() {
         return createDefaultWar("suspend-batchlet.war", SuspendBatchletTestCase.class.getPackage(), "suspend-batchlet.xml")
-                .addClasses(LongRunningBatchlet.class, ServerOperation.class)
+                .addClasses(LongRunningBatchlet.class, ServerOperation.class, SuspensionStateProvider.class)
                 .addAsResource(new StringAsset("Dependencies: org.jboss.dmr, org.jboss.as.controller, org.jboss.remoting\n"), "META-INF/MANIFEST.MF")
                 .addAsManifestResource(PermissionUtils.createPermissionsXmlAsset(
                         new RemotingPermission("createEndpoint"),

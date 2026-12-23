@@ -14,6 +14,7 @@ import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
+import org.jboss.as.server.suspend.SuspensionStateProvider;
 import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.remoting3.security.RemotingPermission;
 import org.jboss.shrinkwrap.api.Archive;
@@ -40,7 +41,7 @@ public class TimerServiceSuspendTestCase {
     @Deployment
     public static Archive<?> deploy() {
         final WebArchive war = ShrinkWrap.create(WebArchive.class, "testTimerServiceSimple.war");
-        war.addPackage(TimerServiceSuspendTestCase.class.getPackage()).addPackage(ServerOperation.class.getPackage());
+        war.addPackage(TimerServiceSuspendTestCase.class.getPackage()).addPackage(ServerOperation.class.getPackage()).addClass(SuspensionStateProvider.class);
         war.addAsManifestResource(new StringAsset("Dependencies: org.jboss.dmr, org.jboss.as.controller-client, org.jboss.remoting\n"), "MANIFEST.MF");
         war.addAsManifestResource(createPermissionsXmlAsset(
                 new RemotingPermission("createEndpoint"),
