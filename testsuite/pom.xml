@@ -195,7 +195,8 @@
              the pom for the maven module that includes the test. -->
         <modular.jdk.testsuite.args>${modular.jdk.args}</modular.jdk.testsuite.args>
         <!-- n.b. any updates to line below need to be mirrored in testsuite/integration/clustering/pom.xml with omitted ${surefire.jpda.args} which must be unique per node! -->
-        <surefire.system.args>${modular.jdk.testsuite.args} -Dorg.jboss.ejb.client.wildfly-testsuite-hack=true ${surefire.memory.args} ${surefire.jpda.args} -Djboss.dist=${jboss.dist} ${surefire.jacoco.args} -Dmaven.repo.local=${settings.localRepository}</surefire.system.args>
+        <!-- TODO WFLY-22485 Remove the EJB client library hack, see WFLY-4973 -->
+        <surefire.system.args>${modular.jdk.testsuite.args} -Dorg.jboss.ejb.client.wildfly-testsuite-hack=true ${surefire.memory.args} ${surefire.jpda.args} ${surefire.jacoco.args} -Dmaven.repo.local=${settings.localRepository}</surefire.system.args>
         <extra.server.jvm.args/>
         <!-- needed for arquillian-byteman-extension -->
         <surefire.byteman.argline>-Djdk.attach.allowAttachSelf=true</surefire.byteman.argline>
@@ -206,8 +207,8 @@
         <!-- If servers should be killed before the test suite is run-->
         <org.wildfly.test.kill-servers-before-test>false</org.wildfly.test.kill-servers-before-test>
 
-        <!-- Don't try to deploy the testsuite modules because they don't build jars -->
-        <skipPublishing>true</skipPublishing>
+        <!-- Don't publish/deploy the testsuite modules to a Maven repository; they don't build jars -->
+        <central.skipPublishing>true</central.skipPublishing>
 
         <!-- used to enable trace logging for test suite runs -->
         <trace>none</trace>

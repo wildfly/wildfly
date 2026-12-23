@@ -26,6 +26,7 @@
 
         <module name="jakarta.servlet.api"/>
         <module name="java.management"/>
+        <module name="jdk.management"/>
         <module name="java.logging"/>
     </dependencies>
 </module>

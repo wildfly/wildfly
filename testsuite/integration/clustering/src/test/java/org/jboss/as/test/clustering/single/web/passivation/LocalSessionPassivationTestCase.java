@@ -27,6 +27,7 @@ import java.util.concurrent.Executors;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.awaitility.Awaitility;
+import org.awaitility.core.ConditionTimeoutException;
 import org.hamcrest.Matchers;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.test.clustering.PassivationEventCollector;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.Test;
  * @author Radoslav Husar
  */
 public abstract class LocalSessionPassivationTestCase {
+    static final Duration TEST_RETRY_TIMEOUT = TimeoutUtil.adjust(Duration.ofMinutes(2L));
     static final Duration COMMIT_GRACE_PERIOD = TimeoutUtil.adjust(Duration.ofSeconds(4L));
 
     static WebArchive getBaseDeployment(String moduleName) {
@@ -58,13 +60,32 @@ public abstract class LocalSessionPassivationTestCase {
         this.idleDuration = idleDuration;
     }
 
+    /**
+     * Eviction is asynchronous and timing sensitive, thus a session may occasionally be passivated more or less often than expected within the tested scenario.
+     * Since the exact sequence of events cannot be guaranteed, we repeat the whole scenario, using new sessions, until we observe the exact scenario once.
+     */
     @Test
-    public void test(@ArquillianResource(SessionOperationServlet.class) URL baseURL) throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(10);
+    public void test(@ArquillianResource(SessionOperationServlet.class) URL baseURL) {
+        ExecutorService executor = Executors.newCachedThreadPool();
         try {
-            HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).executor(executor).build();
-            HttpClient otherClient = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).executor(executor).build();
+            Awaitility.await("Await expected sequence of passivation/activation events")
+                    .atMost(TEST_RETRY_TIMEOUT)
+                    .pollInSameThread()
+                    .pollDelay(Duration.ZERO)
+                    // Nested await would otherwise restore the handler of this await, leaking it beyond this test
+                    .dontCatchUncaughtExceptions()
+                    // Unlike assertion errors, a timeout of the nested await is not retried by default
+                    .ignoreException(ConditionTimeoutException.class)
+                    .untilAsserted(() -> this.verifyPassivation(baseURL, executor));
+        } finally {
+            executor.shutdown();
+        }
+    }
 
+    private void verifyPassivation(URL baseURL, ExecutorService executor) throws Exception {
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).executor(executor).build();
+        HttpClient otherClient = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).executor(executor).build();
+        try {
             // Create a session and set an attribute
             HttpResponse<Void> putResponse = client.send(HttpRequest.newBuilder(SessionOperationServlet.createURI(baseURL, "foo", "bar")).PUT(BodyPublishers.noBody()).build(), BodyHandlers.discarding());
             assertThat(putResponse.statusCode()).isEqualTo(HttpServletResponse.SC_OK);
@@ -114,7 +135,10 @@ public abstract class LocalSessionPassivationTestCase {
 
             assertThat(client.send(HttpRequest.newBuilder(SessionOperationServlet.createURI(baseURL)).DELETE().build(), BodyHandlers.discarding()).statusCode()).isEqualTo(HttpServletResponse.SC_OK);
         } finally {
-            executor.shutdown();
+            // Remove any sessions left behind by a failed attempt, so that they do not interfere with the next verification attempt
+            for (HttpClient httpClient : List.of(client, otherClient)) {
+                httpClient.send(HttpRequest.newBuilder(SessionOperationServlet.createURI(baseURL)).DELETE().build(), BodyHandlers.discarding());
+            }
         }
     }
 }

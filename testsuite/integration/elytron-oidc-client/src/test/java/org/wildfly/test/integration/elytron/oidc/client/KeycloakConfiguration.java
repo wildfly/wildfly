@@ -14,6 +14,7 @@ import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -24,7 +25,6 @@ import java.util.Map;
 import java.util.Objects;
 
 import io.restassured.config.HttpClientConfig;
-import org.apache.http.params.CoreConnectionPNames;
 import org.keycloak.protocol.oidc.OIDCAdvancedConfigWrapper;
 import org.keycloak.representations.AccessTokenResponse;
 import org.keycloak.representations.idm.ClientRepresentation;
@@ -140,8 +140,8 @@ public class KeycloakConfiguration {
                 .param("client_id", "admin-cli")
                 .config(RestAssured.config()
                         .httpClient(HttpClientConfig.httpClientConfig()
-                                .setParam(CoreConnectionPNames.CONNECTION_TIMEOUT, 5_000)
-                                .setParam(CoreConnectionPNames.SO_TIMEOUT, 5_000)));
+                                .connectTimeout(Duration.ofSeconds(5))
+                                .readTimeout(Duration.ofSeconds(5))));
 
 
         final long deadline = System.currentTimeMillis() + 180_000L;
@@ -150,8 +150,9 @@ public class KeycloakConfiguration {
         while (System.currentTimeMillis() <= deadline) {
             try {
                 response = requestSpecification.when().post(authServerUrl + "/realms/master/protocol/openid-connect/token");
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
                 // network/connect error — retry with backoff
+                // REST Assured throws checked IOExceptions without declaring them, so catching RuntimeException is not enough
                 Thread.sleep(1_000);
                 continue;
             }

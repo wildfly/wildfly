@@ -6,13 +6,16 @@ package org.wildfly.test.integration.observability.micrometer;
 
 import static org.wildfly.test.integration.observability.setuptask.PrometheusSetupTask.PROMETHEUS_REGISTRY_ADDRESS;
 
+import java.time.Duration;
 import java.util.List;
 
+import org.awaitility.Awaitility;
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.as.arquillian.api.ServerSetup;
 import org.jboss.as.controller.client.helpers.Operations;
 import org.jboss.as.test.shared.CdiUtils;
 import org.jboss.as.test.shared.ServerReload;
+import org.jboss.as.test.shared.TimeoutUtil;
 import org.jboss.as.test.shared.observability.signals.PrometheusMetric;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
@@ -45,6 +48,26 @@ public class MicrometerPrometheusTestCase extends BaseMicrometerTest {
 
             Assertions.assertNotEquals(0, otelCollector.getMetricsByName(prometheusMetrics, "demo_timer_milliseconds_count").size());
         });
+    }
+
+    /**
+     * Reproduces WFLY-22587: a server GC must update Micrometer's notification-driven metrics.
+     */
+    @Test
+    public void gcMetricsAreRecorded() throws Exception {
+        List<String> names = List.of("jvm_gc_memory_allocated_bytes_total", "jvm_gc_memory_promoted_bytes_total",
+                              "jvm_gc_live_data_size_bytes", "jvm_gc_max_data_size_bytes", "jvm_gc_pause_seconds_count");
+        Awaitility.await("Micrometer did not record the server GC metrics")
+                .atMost(TimeoutUtil.adjust(Duration.ofSeconds(60)))
+                .until(() -> {
+                    List<PrometheusMetric> metrics = fetchPrometheusMetrics(false).stream()
+                            .filter(metric -> names.contains(metric.getKey()))
+                            .toList();
+                    return names.stream().allMatch(name -> metrics.stream()
+                                                                  .filter(m -> name.equals(m.getType()))
+                                                                  .allMatch(metric -> Double.parseDouble(
+                                                                          metric.getValue()) > 0));
+                });
     }
 
     @Test
