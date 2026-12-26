@@ -155,6 +155,10 @@ public class ControlPointDeploymentInfoConfigurator implements UnaryOperator<Dep
         }
     }
 
+    static ServletRequestContext getServletRequestContext(HttpServerExchange exchange) {
+        return (exchange != null) ? exchange.getAttachment(ServletRequestContext.ATTACHMENT_KEY) : null;
+    }
+
     boolean allowSuspendedRequest(HttpServerExchange exchange) {
         for (Predicate predicate : this.allowSuspendedRequests) {
             if (predicate.resolve(exchange)) {
@@ -228,19 +232,31 @@ public class ControlPointDeploymentInfoConfigurator implements UnaryOperator<Dep
 
         @Override
         public Session createSession(HttpServerExchange exchange, SessionConfig config) {
+            clearInvalidSession(exchange);
             return new CompletableSession(this, this.manager.createSession(exchange, config));
         }
 
         @Override
         public Session getSession(HttpServerExchange exchange, SessionConfig config) {
             Session session = this.manager.getSession(exchange, config);
-            return (session != null) ? this.decorate(session) : null;
+            if (session == null) return null;
+            clearInvalidSession(exchange);
+            return this.decorate(session);
         }
 
         @Override
         public Session getSession(String sessionId) {
             Session session = this.manager.getSession(sessionId);
             return (session != null) ? this.decorate(session) : null;
+        }
+
+        private static void clearInvalidSession(HttpServerExchange exchange) {
+            // UNDERTOW-2764 workaround, for a session invalidated by a concurrent request
+            ServletRequestContext context = getServletRequestContext(exchange);
+            HttpSessionImpl session = (context != null) ? context.getSession() : null;
+            if ((session != null) && session.isInvalid()) {
+                context.setSession(null);
+            }
         }
 
         private Session decorate(Session session) {
@@ -410,7 +426,7 @@ public class ControlPointDeploymentInfoConfigurator implements UnaryOperator<Dep
         public void invalidate(HttpServerExchange exchange) {
             this.session.invalidate(exchange);
             // UNDERTOW-2764 workaround
-            ServletRequestContext context = (exchange != null) ? exchange.getAttachment(ServletRequestContext.ATTACHMENT_KEY) : null;
+            ServletRequestContext context = getServletRequestContext(exchange);
             if (context != null) {
                 context.setSession(null);
             }
