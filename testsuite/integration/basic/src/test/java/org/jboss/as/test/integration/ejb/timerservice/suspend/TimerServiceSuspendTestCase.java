@@ -14,8 +14,8 @@ import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
-import org.jboss.dmr.ModelNode;
+import org.jboss.as.server.suspend.SuspensionStateProvider;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.remoting3.security.RemotingPermission;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
@@ -41,7 +41,7 @@ public class TimerServiceSuspendTestCase {
     @Deployment
     public static Archive<?> deploy() {
         final WebArchive war = ShrinkWrap.create(WebArchive.class, "testTimerServiceSimple.war");
-        war.addPackage(TimerServiceSuspendTestCase.class.getPackage());
+        war.addPackage(TimerServiceSuspendTestCase.class.getPackage()).addPackage(ServerOperation.class.getPackage()).addClass(SuspensionStateProvider.class);
         war.addAsManifestResource(new StringAsset("Dependencies: org.jboss.dmr, org.jboss.as.controller-client, org.jboss.remoting\n"), "MANIFEST.MF");
         war.addAsManifestResource(createPermissionsXmlAsset(
                 new RemotingPermission("createEndpoint"),
@@ -57,16 +57,13 @@ public class TimerServiceSuspendTestCase {
         InitialContext ctx = new InitialContext();
         SuspendTimerServiceBean bean = (SuspendTimerServiceBean) ctx.lookup("java:module/" + SuspendTimerServiceBean.class.getSimpleName());
 
-
-        ModelNode op = new ModelNode();
         Timer timer = null;
         try {
             try {
                 timer = bean.getTimerService().createIntervalTimer(100, 100, new TimerConfig("", false));
                 Assert.assertTrue(SuspendTimerServiceBean.awaitTimerServiceCount() > 0);
 
-                op.get(ModelDescriptionConstants.OP).set("suspend");
-                managementClient.getControllerClient().execute(op);
+                ServerOperation.SUSPEND.execute(this.managementClient);
 
                 SuspendTimerServiceBean.resetTimerServiceCalled();
 
@@ -74,10 +71,7 @@ public class TimerServiceSuspendTestCase {
                 Assert.assertEquals(0, SuspendTimerServiceBean.getTimerServiceCount());
 
             } finally {
-                op = new ModelNode();
-                op.get(ModelDescriptionConstants.OP).set("resume");
-                managementClient.getControllerClient().execute(op);
-
+                ServerOperation.RESUME.execute(this.managementClient);
             }
             Assert.assertTrue(SuspendTimerServiceBean.awaitTimerServiceCount() > 0);
         } finally {
@@ -100,11 +94,8 @@ public class TimerServiceSuspendTestCase {
         Timer timer = null;
         try {
             long start = 0;
-            ModelNode op = new ModelNode();
             try {
-
-                op.get(ModelDescriptionConstants.OP).set("suspend");
-                managementClient.getControllerClient().execute(op);
+                ServerOperation.SUSPEND.execute(this.managementClient);
 
                 //create the timer while the container is suspended
                 start = System.currentTimeMillis();
@@ -114,9 +105,7 @@ public class TimerServiceSuspendTestCase {
                 Assert.assertEquals(0, SuspendTimerServiceBean.getTimerServiceCount());
 
             } finally {
-                op = new ModelNode();
-                op.get(ModelDescriptionConstants.OP).set("resume");
-                managementClient.getControllerClient().execute(op);
+                ServerOperation.RESUME.execute(this.managementClient);
             }
             Thread.sleep(300); //if they were backed up we give them some time to run
             int timerServiceCount = SuspendTimerServiceBean.getTimerServiceCount();
@@ -141,11 +130,8 @@ public class TimerServiceSuspendTestCase {
         Timer timer = null;
         try {
             long start = 0;
-            ModelNode op = new ModelNode();
             try {
-
-                op.get(ModelDescriptionConstants.OP).set("suspend");
-                managementClient.getControllerClient().execute(op);
+                ServerOperation.SUSPEND.execute(this.managementClient);
 
                 //create the timer while the container is suspended
                 start = System.currentTimeMillis();
@@ -155,9 +141,7 @@ public class TimerServiceSuspendTestCase {
                 Assert.assertEquals(0, SuspendTimerServiceBean.getTimerServiceCount());
 
             } finally {
-                op = new ModelNode();
-                op.get(ModelDescriptionConstants.OP).set("resume");
-                managementClient.getControllerClient().execute(op);
+                ServerOperation.RESUME.execute(this.managementClient);
             }
             Assert.assertEquals(1, SuspendTimerServiceBean.awaitTimerServiceCount());
         } finally {

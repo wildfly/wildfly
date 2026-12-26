@@ -7,7 +7,6 @@ package org.jboss.as.test.clustering.single.ejb.timer;
 import static org.jboss.as.test.clustering.cluster.AbstractClusteringTestCase.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
 import java.time.Duration;
@@ -29,9 +28,6 @@ import org.jboss.arquillian.container.test.api.OperateOnDeployment;
 import org.jboss.arquillian.junit5.ArquillianExtension;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.PathAddress;
-import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
-import org.jboss.as.controller.operations.common.Util;
 import org.jboss.as.test.clustering.cluster.ejb.timer.beans.AbstractManualTimerBean;
 import org.jboss.as.test.clustering.cluster.ejb.timer.beans.AbstractTimerBean;
 import org.jboss.as.test.clustering.cluster.ejb.timer.beans.BurstPersistentCalendarTimerBean;
@@ -44,8 +40,8 @@ import org.jboss.as.test.clustering.cluster.ejb.timer.servlet.AbstractTimerServl
 import org.jboss.as.test.clustering.cluster.ejb.timer.servlet.BurstTimerServlet;
 import org.jboss.as.test.clustering.ejb.EJBDirectory;
 import org.jboss.as.test.http.util.TestHttpClientUtils;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
@@ -83,12 +79,12 @@ public class CoalesceMissedTimeoutsTestCase {
                 assertEquals(HttpServletResponse.SC_OK, response.getStatusLine().getStatusCode());
             }
 
-            suspend(managementClient);
+            ServerOperation.SUSPEND.execute(managementClient);
 
             // After 10 seconds all timeouts should have elapsed
             TimeUnit.SECONDS.sleep(BurstPersistentTimerBean.START_DURATION.plus(BurstPersistentTimerBean.BURST_DURATION).getSeconds());
 
-            resume(managementClient);
+            ServerOperation.RESUME.execute(managementClient);
 
             TimeUnit.SECONDS.sleep(GRACE_PERIOD.getSeconds());
 
@@ -109,18 +105,5 @@ public class CoalesceMissedTimeoutsTestCase {
             timeouts.add(DateUtils.parseDate(header.getValue()).toInstant());
         }
         return timeouts;
-    }
-
-    private static void suspend(ManagementClient client) throws IOException {
-        execute(client, ModelDescriptionConstants.SUSPEND);
-    }
-
-    private static void resume(ManagementClient client) throws IOException {
-        execute(client, ModelDescriptionConstants.RESUME);
-    }
-
-    private static void execute(ManagementClient client, String operation) throws IOException {
-        ModelNode result = client.getControllerClient().execute(Util.createOperation(operation, PathAddress.EMPTY_ADDRESS));
-        assertEquals(ModelDescriptionConstants.SUCCESS, result.get(ModelDescriptionConstants.OUTCOME).asString(), result.toString());
     }
 }

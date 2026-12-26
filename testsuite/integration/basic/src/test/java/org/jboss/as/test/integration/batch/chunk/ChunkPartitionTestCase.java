@@ -24,10 +24,12 @@ import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
 import org.jboss.as.controller.client.helpers.Operations;
+import org.jboss.as.server.suspend.SuspensionStateProvider;
 import org.jboss.as.test.integration.batch.common.AbstractBatchTestCase;
 import org.jboss.as.test.integration.batch.common.CountingItemWriter;
 import org.jboss.as.test.integration.batch.common.JobExecutionMarshaller;
 import org.jboss.as.test.integration.batch.common.StartBatchServlet;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.remoting3.security.RemotingPermission;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
@@ -52,7 +54,7 @@ public class ChunkPartitionTestCase extends AbstractBatchTestCase {
     public static WebArchive createDeployment() {
         return createDefaultWar("batch-chunk-partition.war", ChunkPartitionTestCase.class.getPackage(), "chunkPartition.xml", "chunk-suspend.xml")
                 .addPackage(ChunkPartitionTestCase.class.getPackage())
-                .addClass(Operations.class)
+                .addClasses(Operations.class, ServerOperation.class, SuspensionStateProvider.class)
                 .addAsResource(new StringAsset("Dependencies: org.jboss.dmr, org.jboss.as.controller, org.jboss.remoting\n"), "META-INF/MANIFEST.MF")
                 .addAsManifestResource(createPermissionsXmlAsset(
                         new RemotingPermission("createEndpoint"),
@@ -92,25 +94,25 @@ public class ChunkPartitionTestCase extends AbstractBatchTestCase {
 
     @Test
     public void testSuspend() throws Exception {
+        final Properties jobProperties = new Properties();
+        jobProperties.setProperty("reader.end", "10");
+        final JobOperator jobOperator = BatchRuntime.getJobOperator();
+
+        // Start the first job
+        long executionId = jobOperator.start("chunk-suspend", jobProperties);
+
+        JobExecution jobExecution = jobOperator.getJobExecution(executionId);
+
+        // Wait until the job is complete for a maximum of 5 seconds
+        waitForTermination(jobExecution, 5);
+        Assert.assertEquals(BatchStatus.COMPLETED, jobExecution.getBatchStatus());
+
+        // Check that count
+        Assert.assertEquals(10, countingItemWriter.getWrittenItemSize());
+
         try {
-            final Properties jobProperties = new Properties();
-            jobProperties.setProperty("reader.end", "10");
-            final JobOperator jobOperator = BatchRuntime.getJobOperator();
-
-            // Start the first job
-            long executionId = jobOperator.start("chunk-suspend", jobProperties);
-
-            JobExecution jobExecution = jobOperator.getJobExecution(executionId);
-
-            // Wait until the job is complete for a maximum of 5 seconds
-            waitForTermination(jobExecution, 5);
-            Assert.assertEquals(BatchStatus.COMPLETED, jobExecution.getBatchStatus());
-
-            // Check that count
-            Assert.assertEquals(10, countingItemWriter.getWrittenItemSize());
-
             // Suspend the server
-            managementClient.getControllerClient().execute(Operations.createOperation("suspend"));
+            ServerOperation.SUSPEND.execute(this.managementClient);
 
             // Submit another job which should be queued, should be safe with an InMemoryJobRepository (the default)
             executionId = jobOperator.start("chunk-suspend", jobProperties);
@@ -121,22 +123,19 @@ public class ChunkPartitionTestCase extends AbstractBatchTestCase {
             } catch (NoSuchJobExecutionException expected) {
                 Assert.fail("Job should not exist as the server is suspended: " + executionId);
             }
-
-            // Resume the server which should kick of queued jobs
-            managementClient.getControllerClient().execute(Operations.createOperation("resume"));
-
-            // Get the execution
-            jobExecution = jobOperator.getJobExecution(executionId);
-
-            // Wait until the job is complete for a maximum of 5 seconds
-            waitForTermination(jobExecution, 5);
-            Assert.assertEquals(BatchStatus.COMPLETED, jobExecution.getBatchStatus());
-
-            // Check that count
-            Assert.assertEquals(20, countingItemWriter.getWrittenItemSize());
         } finally {
-            managementClient.getControllerClient().execute(Operations.createOperation("resume"));
+            // Resume the server which should kick of queued jobs
+            ServerOperation.RESUME.execute(this.managementClient);
         }
-    }
 
+        // Get the execution
+        jobExecution = jobOperator.getJobExecution(executionId);
+
+        // Wait until the job is complete for a maximum of 5 seconds
+        waitForTermination(jobExecution, 5);
+        Assert.assertEquals(BatchStatus.COMPLETED, jobExecution.getBatchStatus());
+
+        // Check that count
+        Assert.assertEquals(20, countingItemWriter.getWrittenItemSize());
+    }
 }

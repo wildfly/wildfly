@@ -6,7 +6,6 @@ package org.jboss.as.test.integration.web.suspend;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.HttpURLConnection;
@@ -33,16 +32,13 @@ import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.PathAddress;
-import org.jboss.as.controller.descriptions.ModelDescriptionConstants;
-import org.jboss.as.controller.operations.common.Util;
 import org.jboss.as.controller.security.ControllerPermission;
 import org.jboss.as.server.suspend.SuspensionStateProvider;
 import org.jboss.as.test.integration.web.suspend.servlet.SuspendStateServlet;
 import org.jboss.as.test.integration.web.suspend.servlet.SuspendStateServletRequestListener;
 import org.jboss.as.test.shared.PermissionUtils;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.as.test.shared.TimeoutUtil;
-import org.jboss.dmr.ModelNode;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
@@ -134,7 +130,7 @@ Dependencies: org.jboss.as.controller
         // Initiate suspend part-way through request duration
         Thread.sleep(REQUEST_DURATION.toMillis() / 2);
 
-        this.suspend();
+        ServerOperation.SUSPEND_NO_WAIT.execute(this.client);
 
         try {
             // Request was accepted, request events should never see SUSPENDED state
@@ -148,8 +144,10 @@ Dependencies: org.jboss.as.controller
 
             // We were suspended, no suspend state recorded
             verifyUnavailable.andThen(new SuspendedStateVerification(Map.of())).accept(response.join());
+
+            ServerOperation.await(this.client, SuspensionStateProvider.State.SUSPENDED, REQUEST_DURATION);
         } finally {
-            this.resume();
+            ServerOperation.RESUME.execute(this.client);
 
             response = request(client, uri);
 
@@ -173,19 +171,6 @@ Dependencies: org.jboss.as.controller
 
     private static CompletableFuture<HttpResponse<Void>> request(HttpClient client, URI uri) {
         return client.sendAsync(HttpRequest.newBuilder(uri).method("GET", BodyPublishers.noBody()).build(), BodyHandlers.discarding());
-    }
-
-    private void suspend() throws IOException {
-        execute(ModelDescriptionConstants.SUSPEND);
-    }
-
-    private void resume() throws IOException {
-        execute(ModelDescriptionConstants.RESUME);
-    }
-
-    private void execute(String operation) throws IOException {
-        ModelNode result = this.client.getControllerClient().execute(Util.createOperation(operation, PathAddress.EMPTY_ADDRESS));
-        assertThat(result.get(ModelDescriptionConstants.OUTCOME).asString()).as(result.toString()).isEqualTo(ModelDescriptionConstants.SUCCESS);
     }
 
     private class StatusCodeVerification implements Consumer<HttpResponse<Void>> {

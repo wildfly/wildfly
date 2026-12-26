@@ -18,8 +18,7 @@ import org.jboss.arquillian.container.test.api.RunAsClient;
 import org.jboss.arquillian.junit.Arquillian;
 import org.jboss.as.arquillian.api.ContainerResource;
 import org.jboss.as.arquillian.container.ManagementClient;
-import org.jboss.as.controller.client.helpers.Operations;
-import org.jboss.dmr.ModelNode;
+import org.jboss.as.test.shared.ServerOperation;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -60,16 +59,18 @@ public class HealthHTTPEndpointTestCase {
         // and ready
         testHealthEndpoint("/health/ready", 200);
 
-        // suspend the server
-        changeSuspendState("suspend");
+        try {
+            // suspend the server
+            ServerOperation.SUSPEND.execute(this.managementClient);
 
-        // server is still live
-        testHealthEndpoint("/health/live", 200);
-        // but no longer ready
-        testHealthEndpoint("/health/ready", 503);
-
-        // resume the server
-        changeSuspendState("resume");
+            // server is still live
+            testHealthEndpoint("/health/live", 200);
+            // but no longer ready
+            testHealthEndpoint("/health/ready", 503);
+        } finally {
+            // resume the server
+            ServerOperation.RESUME.execute(this.managementClient);
+        }
 
         // server is still live
         testHealthEndpoint("/health/live", 200);
@@ -85,10 +86,5 @@ public class HealthHTTPEndpointTestCase {
             assertEquals(expectedStatusCode, resp.getStatusLine().getStatusCode());
             resp.close();
         }
-    }
-
-    private void changeSuspendState(String operation) throws IOException {
-        final ModelNode op = Operations.createOperation(operation, new ModelNode().add(""));
-        managementClient.getControllerClient().execute(op);
     }
 }
