@@ -90,16 +90,16 @@ public class WebSecurityBASICTestCase extends WebSecurityPasswordBasedBase {
 
             if (200 == expectedStatusCode) {
                 // check only in case authentication was successfull
-                checkResponsecontent(EntityUtils.toString(entity), user, pass);
+                checkResponseContent(EntityUtils.toString(entity), user);
             }
             EntityUtils.consume(entity);
         }
     }
 
-    private void checkResponsecontent(String response, String user, String password) {
+    private void checkResponseContent(String response, String user) {
         assertNotNull("Response is 'null', we expected non-null response!", response);
         assertTrue("Remote user different from what we expected!", response.contains("Remote user: " + user));
-        assertTrue("User principal different from what we expected!", response.contains("User principal: " + password));
+        assertTrue("User principal different from what we expected!", response.contains("User principal: " + user));
         assertTrue("Authentication type different from what we expected!", response.contains("Authentication type: " +
                 "BASIC"));
     }
