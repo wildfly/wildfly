@@ -1876,6 +1876,10 @@ even if no `ocsp` or `certificate-revocation-list` is configured. Unless the `so
 is set to `true` (see <<configure-trust-manager-to-accept-certificates-with-unknown-revocation-status,Configure trust-manager to accept certificates with unknown revocation status>>),
 a certificate whose revocation status cannot be determined is rejected.
 
+*WARNING:* Enabling `accept-ocsp-stapling` causes endpoint identification and algorithm constraints configured on the
+socket or `SSLEngine` to be applied by the underlying trust manager. This can affect certificate acceptance beyond
+revocation checking, including for existing consumers of a shared trust-manager.
+
 *NOTE:* The attribute is set on the trust-manager, so it applies to every consumer of that trust-manager, for example
 every `client-ssl-context` or `server-ssl-context` that references it. Use a dedicated trust-manager if only some
 consumers should accept stapled responses. The attribute does not enable OCSP stapling on the server side.
@@ -1946,6 +1950,8 @@ The following system properties control server-side OCSP stapling:
 
 *NOTE:* These are JVM-wide properties. They are not tied to a single `server-ssl-context`: they apply to the whole
 server process, so the same settings are used by every server-side TLS connection handled by the JDK TLS implementation.
+These system properties only affect `SSLContext` instances created after they are set, so setting them on a running
+server does not apply to existing `SSLContext` instances.
 
 Enabling stapling does not guarantee that a response is stapled. The server needs to know the responder, either from the
 AIA extension of its certificate or from `jdk.tls.stapling.responderURI`, and the client must request the certificate
