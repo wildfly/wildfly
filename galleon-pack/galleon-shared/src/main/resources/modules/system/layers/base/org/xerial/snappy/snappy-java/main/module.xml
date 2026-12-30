@@ -12,4 +12,8 @@
     <resources>
         <artifact name="${org.xerial.snappy:snappy-java}"/>
     </resources>
+
+    <dependencies>
+        <module name="java.logging"/>
+    </dependencies>
 </module>
