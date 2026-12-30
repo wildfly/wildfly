@@ -10,10 +10,10 @@ import org.jboss.as.arquillian.container.ManagementClient;
 import org.jboss.as.controller.PathAddress;
 import org.jboss.as.controller.client.ModelControllerClient;
 import org.jboss.as.test.integration.management.base.AbstractExpressionSupportTestCase;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
-import java.io.IOException;
 
 import static org.jboss.as.controller.operations.common.Util.createAddOperation;
 
@@ -23,9 +23,10 @@ public class LRAExpressionSupportTestCase extends AbstractExpressionSupportTestC
     private static final String JBOSSAS = "jbossas-custom";
     private ManagementClient managementClient;
 
-    private void setup(String containerName) throws Exception {
-        if (!container.isStarted(containerName)) {
-            container.start(containerName);
+    @Before
+    public void setup() throws Exception {
+        if (!container.isStarted(JBOSSAS)) {
+            container.start(JBOSSAS);
         }
         managementClient = createManagementClient();
         ModelControllerClient controllerClient = managementClient.getControllerClient();
@@ -36,22 +37,20 @@ public class LRAExpressionSupportTestCase extends AbstractExpressionSupportTestC
         controllerClient.execute(createAddOperation(PathAddress.pathAddress("subsystem", "microprofile-lra-participant")));
     }
 
-    private void teardown(String containerName) throws IOException {
-        container.stop(containerName);
-        managementClient.close();
-    }
-
-    private void testContainer(String containerName) throws Exception {
+    @After
+    public void teardown() {
         try {
-            setup(containerName);
-            test(managementClient);
+            container.stop(JBOSSAS);
         } finally {
-            teardown(containerName);
+            if (managementClient != null) {
+                managementClient.close();
+                managementClient = null;
+            }
         }
     }
 
     @Test
     public void testDefault() throws Exception {
-        testContainer(JBOSSAS);
+        test(managementClient);
     }
 }

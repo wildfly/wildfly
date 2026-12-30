@@ -37,8 +37,14 @@ public class ExpressionSupportSmokeTestCase extends AbstractExpressionSupportTes
     }
 
     private void teardown(String containerName) {
-        container.stop(containerName);
-        managementClient.close();
+        try {
+            container.stop(containerName);
+        } finally {
+            if (managementClient != null) {
+                managementClient.close();
+                managementClient = null;
+            }
+        }
     }
 
     private void testContainer(String containerName) throws Exception {

@@ -118,13 +118,16 @@ public class CoreBridgeCallTimeoutTestCase {
     @After
     public void tearDown() {
         // clean up
-        jmsOperations.removeJmsQueue(SOURCE_QUEUE_NAME);
-        jmsOperations.removeJmsQueue(TARGET_QUEUE_NAME);
-        if (jmsOperations != null) {
-            jmsOperations.close();
-        }
-        if (managementClient != null) {
-            managementClient.close();
+        try {
+            if (jmsOperations != null) {
+                jmsOperations.removeJmsQueue(SOURCE_QUEUE_NAME);
+                jmsOperations.removeJmsQueue(TARGET_QUEUE_NAME);
+                jmsOperations.close();
+            }
+        } finally {
+            if (managementClient != null) {
+                managementClient.close();
+            }
         }
     }
 
@@ -240,7 +243,7 @@ public class CoreBridgeCallTimeoutTestCase {
 
     private static ManagementClient createManagementClient() {
         return new ManagementClient(
-                TestSuiteEnvironment.getModelControllerClient(),
+                TestSuiteEnvironment.createModelControllerClient(),
                 TestSuiteEnvironment.formatPossibleIpv6Address(TestSuiteEnvironment.getServerAddress()),
                 TestSuiteEnvironment.getServerPort(),
                 "remote+http");

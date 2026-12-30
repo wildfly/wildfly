@@ -95,7 +95,9 @@ public class ModClusterLifecycleTestCase extends AbstractClusteringTestCase {
             assertContextStatus(ModClusterContextStatus.ENABLED);
 
             // n.b. startSuspended=true
-            ServerReload.executeReloadAndWaitForCompletion(TestSuiteEnvironment.getModelControllerClient(), ServerReload.TIMEOUT, false, true, null, -1, null);
+            try (ModelControllerClient mcc = TestSuiteEnvironment.createModelControllerClient()) {
+                ServerReload.executeReloadAndWaitForCompletion(mcc, ServerReload.TIMEOUT, false, true, null, -1, null);
+            }
 
             assertContextStatus(ModClusterContextStatus.STOPPED);
         } finally {
@@ -158,7 +160,7 @@ public class ModClusterLifecycleTestCase extends AbstractClusteringTestCase {
     }
 
     private static ModelControllerClient createLBClient() {
-        return TestSuiteEnvironment.getModelControllerClient(
+        return TestSuiteEnvironment.createModelControllerClient(
                 null,
                 TestSuiteEnvironment.getServerAddress(),
                 TestSuiteEnvironment.getServerPort() + LOAD_BALANCER_1_PORT_OFFSET);

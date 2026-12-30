@@ -106,23 +106,28 @@ public class CriticalAnalyzerTestCase {
             container.start(DEFAULT_FULL_JBOSSAS);
         }
         removeRules();
-        loggerSetup.tearDown(managementClient, DEFAULT_FULL_JBOSSAS);
-        JMSOperations jmsOperations = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
-        managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "critical-analyzer-policy"));
-        managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "critical-analyzer-enabled"));
-        managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "critical-analyzer-check-period"));
-        managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "critical-analyzer-timeout"));
-        if (isBrokerRunning()) {
-            jmsOperations.removeJmsQueue("critical");
+        if (managementClient != null) {
+            try {
+                loggerSetup.tearDown(managementClient, DEFAULT_FULL_JBOSSAS);
+                JMSOperations jmsOperations = JMSOperationsProvider.getInstance(managementClient.getControllerClient());
+                managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "critical-analyzer-policy"));
+                managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "critical-analyzer-enabled"));
+                managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "critical-analyzer-check-period"));
+                managementClient.getControllerClient().execute(Operations.createUndefineAttributeOperation(jmsOperations.getServerAddress(), "critical-analyzer-timeout"));
+                if (isBrokerRunning()) {
+                    jmsOperations.removeJmsQueue("critical");
+                }
+                jmsOperations.close();
+            } finally {
+                managementClient.close();
+            }
         }
-        jmsOperations.close();
-        managementClient.close();
         container.stop(DEFAULT_FULL_JBOSSAS);
     }
 
     private static ManagementClient createManagementClient() throws UnknownHostException {
         return new ManagementClient(
-                TestSuiteEnvironment.getModelControllerClient(),
+                TestSuiteEnvironment.createModelControllerClient(),
                 TestSuiteEnvironment.formatPossibleIpv6Address(TestSuiteEnvironment.getServerAddress()),
                 TestSuiteEnvironment.getServerPort(),
                 "remote+http");
@@ -141,6 +146,7 @@ public class CriticalAnalyzerTestCase {
             container.start(DEFAULT_FULL_JBOSSAS);
         }
         InitialContext remoteContext = createJNDIContext();
+        managementClient.close();
         managementClient = createManagementClient();
         ConnectionFactory cf = (ConnectionFactory) remoteContext.lookup("jms/RemoteConnectionFactory");
         Queue queue = (Queue) remoteContext.lookup("queue/critical");

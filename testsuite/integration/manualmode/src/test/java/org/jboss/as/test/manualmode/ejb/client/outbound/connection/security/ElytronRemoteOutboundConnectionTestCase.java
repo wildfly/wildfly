@@ -246,14 +246,21 @@ public class ElytronRemoteOutboundConnectionTestCase {
 
     @After
     public void cleanResources()throws Exception {
-        deployer.undeploy(EJB_CLIENT_DEPLOYMENT);
-        deployer.undeploy(EJB_SERVER_DEPLOYMENT);
+        try {
+            deployer.undeploy(EJB_CLIENT_DEPLOYMENT);
+            deployer.undeploy(EJB_SERVER_DEPLOYMENT);
 
-        restoreNode1Task.close();
-        restoreNode2Task.close();
-
-        IoUtils.safeClose(serverSideMCC);
-        IoUtils.safeClose(clientSideMCC);
+            if (restoreNode1Task != null) {
+                restoreNode1Task.close();
+            }
+            if (restoreNode2Task != null) {
+                restoreNode2Task.close();
+            }
+        } finally {
+            // n.b. safeClose() ignores null
+            IoUtils.safeClose(serverSideMCC);
+            IoUtils.safeClose(clientSideMCC);
+        }
     }
 
     @AfterClass
@@ -1482,7 +1489,7 @@ public class ElytronRemoteOutboundConnectionTestCase {
     }
 
     private static ModelControllerClient getInboundConnectionServerMCC() {
-        return TestSuiteEnvironment.getModelControllerClient();
+        return TestSuiteEnvironment.createModelControllerClient();
     }
 
     private static ModelControllerClient getOutboundConnectionServerMCC() {
