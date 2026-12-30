@@ -62,4 +62,7 @@ public interface ElytronOidcLogger extends BasicLogger {
     @Message(id = 9, value = "Oidc attribute '%s' is not supported with the current stability level.")
     DeploymentUnitProcessingException unsupportedAttribute(String attributeName);
 
+    @Message(id = 10, value = "The secure-server resource '%s' is not supported on a server in a managed domain as such a server does not provide an HTTP management interface")
+    OperationFailedException secureServerNotSupportedOnDomainServer(String secureServerName);
+
 }

@@ -36,6 +36,7 @@ import org.jboss.as.controller.AttributeDefinition;
 import org.jboss.as.controller.OperationContext;
 import org.jboss.as.controller.OperationFailedException;
 import org.jboss.as.controller.PathElement;
+import org.jboss.as.controller.ProcessType;
 import org.jboss.as.controller.ResourceDefinition;
 import org.jboss.as.controller.ResourceRegistration;
 import org.jboss.as.controller.SimpleAttributeDefinition;
@@ -109,8 +110,23 @@ class SecureServerDefinition extends SimpleResourceDefinition {
             if (disableTrustManager) {
                 ROOT_LOGGER.disableTrustManagerSetToTrue();
             }
+            // A server in a managed domain has no HTTP management interface, so the
+            // org.wildfly.management.http.extensible capability the service below depends on is never available there.
+            boolean domainServer = context.getProcessType() == ProcessType.DOMAIN_SERVER;
+            if (domainServer && !context.isBooting()) {
+                // fail before any runtime state is registered so there is nothing to clean up on rollback
+                throw ROOT_LOGGER.secureServerNotSupportedOnDomainServer(context.getCurrentAddressValue());
+            }
+
             OidcConfigService oidcConfigService = OidcConfigService.getInstance();
             oidcConfigService.addSecureDeployment(context.getCurrentAddressValue(), context.resolveExpressions(model));
+
+            if (domainServer) {
+                // A runtime failure while booting does not roll back the resource or stop the server; the failed
+                // operation is logged and reported by read-boot-errors. The OIDC configuration registered above is kept
+                // so that the child resources and attribute writes for the resource left in the model keep working.
+                throw ROOT_LOGGER.secureServerNotSupportedOnDomainServer(context.getCurrentAddressValue());
+            }
 
             ServiceTarget serviceTarget = context.getCapabilityServiceTarget();
             InjectedValue<ExtensibleHttpManagement> extensibleHttpManagement = new InjectedValue<>();
