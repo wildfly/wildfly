@@ -59,10 +59,13 @@ public class OpenTelemetryCollectorContainer extends BaseContainer<OpenTelemetry
         jaegerContainer = new JaegerContainer();
     }
 
+    /**
+     * Starts Jaeger first so its OTLP endpoint is available when the collector initializes.
+     */
     @Override
     public void start() {
-        super.start();
         jaegerContainer.start();
+        super.start();
 
         debugLog("OTLP gRPC port: " + getMappedPort(OTLP_GRPC_PORT));
         debugLog("OTLP HTTP port: " + getMappedPort(OTLP_HTTP_PORT));
