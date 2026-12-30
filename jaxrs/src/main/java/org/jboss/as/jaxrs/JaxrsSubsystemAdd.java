@@ -18,7 +18,6 @@ import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.ext.Provider;
 import org.jboss.as.controller.AbstractBoottimeAddStepHandler;
-import org.jboss.as.controller.AttributeDefinition;
 import org.jboss.as.controller.OperationContext;
 import org.jboss.as.controller.OperationFailedException;
 import org.jboss.as.controller.capability.CapabilityServiceSupport;
@@ -80,7 +79,7 @@ class JaxrsSubsystemAdd extends AbstractBoottimeAddStepHandler {
         final ServiceTarget serviceTarget = context.getCapabilityServiceTarget();
         JaxrsLogger.JAXRS_LOGGER.resteasyVersion(ResteasyDeployment.class.getPackage().getImplementationVersion());
 
-        final JaxrsServerConfig contextConfiguration = createServerConfig(operation, context);
+        final AttributeConfiguration contextConfiguration = createServerConfig(operation, context);
 
         context.addStep(new AbstractDeploymentChainStep() {
             public void execute(DeploymentProcessorTarget processorTarget) {
@@ -113,89 +112,57 @@ class JaxrsSubsystemAdd extends AbstractBoottimeAddStepHandler {
     }
 
     @SuppressWarnings("deprecation")
-    private static JaxrsServerConfig createServerConfig(ModelNode configuration, OperationContext context) throws OperationFailedException {
-        final JaxrsServerConfig config = new JaxrsServerConfig();
-        addContextParameter(config, JaxrsAttribute.JAXRS_2_0_REQUEST_MATCHING, context, configuration);
+    private static AttributeConfiguration createServerConfig(ModelNode configuration, OperationContext context) throws OperationFailedException {
+        final AttributeConfiguration config = new AttributeConfiguration();
+        config.addAttributeValue(JaxrsAttribute.JAXRS_2_0_REQUEST_MATCHING, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_ADD_CHARSET, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_ADD_CHARSET, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_BUFFER_EXCEPTION_ENTITY, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_BUFFER_EXCEPTION_ENTITY, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_DISABLE_HTML_SANITIZER, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_DISABLE_HTML_SANITIZER, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_DISABLE_PROVIDERS, context, configuration, LIST_TO_STRING);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_DISABLE_PROVIDERS, context, configuration, LIST_TO_STRING);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_DOCUMENT_EXPAND_ENTITY_REFERENCES, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_DOCUMENT_EXPAND_ENTITY_REFERENCES, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_DOCUMENT_SECURE_DISABLE_DTDS, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_DOCUMENT_SECURE_DISABLE_DTDS, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_DOCUMENT_SECURE_PROCESSING_FEATURE, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_DOCUMENT_SECURE_PROCESSING_FEATURE, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_GZIP_MAX_INPUT, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_GZIP_MAX_INPUT, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_JNDI_RESOURCES, context, configuration, LIST_TO_STRING);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_JNDI_RESOURCES, context, configuration, LIST_TO_STRING);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_LANGUAGE_MAPPINGS, context, configuration, MAP_TO_STRING);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_LANGUAGE_MAPPINGS, context, configuration, MAP_TO_STRING);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_MEDIA_TYPE_MAPPINGS, context, configuration, MAP_TO_STRING);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_MEDIA_TYPE_MAPPINGS, context, configuration, MAP_TO_STRING);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_MEDIA_TYPE_PARAM_MAPPING, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_MEDIA_TYPE_PARAM_MAPPING, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_ORIGINAL_WEBAPPLICATIONEXCEPTION_BEHAVIOR, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_ORIGINAL_WEBAPPLICATIONEXCEPTION_BEHAVIOR, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_PATCHFILTER_DISABLED, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_PATCHFILTER_DISABLED, context, configuration);
 
-        addContextParameter(config, ResteasyContextParameters.RESTEASY_PREFER_JACKSON_OVER_JSONB,
+        config.addAttributeValue(ResteasyContextParameters.RESTEASY_PREFER_JACKSON_OVER_JSONB,
                 JaxrsAttribute.RESTEASY_PREFER_JACKSON_OVER_JSONB, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_PROVIDERS, context, configuration, LIST_TO_STRING);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_PROVIDERS, context, configuration, LIST_TO_STRING);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_RFC7232_PRECONDITIONS, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_RFC7232_PRECONDITIONS, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_ROLE_BASED_SECURITY, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_ROLE_BASED_SECURITY, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_SECURE_RANDOM_MAX_USE, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_SECURE_RANDOM_MAX_USE, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_USE_BUILTIN_PROVIDERS, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_USE_BUILTIN_PROVIDERS, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_USE_CONTAINER_FORM_PARAMS, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_USE_CONTAINER_FORM_PARAMS, context, configuration);
 
-        addContextParameter(config, JaxrsAttribute.RESTEASY_WIDER_REQUEST_MATCHING, context, configuration);
+        config.addAttributeValue(JaxrsAttribute.RESTEASY_WIDER_REQUEST_MATCHING, context, configuration);
 
-        addContextParameter(config, "resteasy.server.tracing.threshold", JaxrsAttribute.TRACING_THRESHOLD, context, configuration);
-        addContextParameter(config, "resteasy.server.tracing.type", JaxrsAttribute.TRACING_TYPE, context, configuration);
+        config.addAttributeValue("resteasy.server.tracing.threshold", JaxrsAttribute.TRACING_THRESHOLD, context, configuration);
+        config.addAttributeValue("resteasy.server.tracing.type", JaxrsAttribute.TRACING_TYPE, context, configuration);
         return config;
-    }
-
-    private static void addContextParameter(final JaxrsServerConfig config, final AttributeDefinition attribute,
-                                            final OperationContext context, final ModelNode model) throws OperationFailedException {
-        addContextParameter(config, attribute, context, model, ModelNode::asString);
-    }
-
-    private static void addContextParameter(final JaxrsServerConfig config, final String contextName, final AttributeDefinition attribute,
-                                            final OperationContext context, final ModelNode model) throws OperationFailedException {
-        addContextParameter(config, contextName, attribute, context, model, ModelNode::asString);
-    }
-
-    private static void addContextParameter(final JaxrsServerConfig config, final AttributeDefinition attribute,
-                                            final OperationContext context, final ModelNode model,
-                                            final Function<ModelNode, String> valueMapper) throws OperationFailedException {
-        if (model.hasDefined(attribute.getName())) {
-            final String name = attribute.getXmlName().replace('-', '.');
-            addContextParameter(config, name, valueMapper.apply(attribute.resolveModelAttribute(context, model)));
-        }
-    }
-
-    private static void addContextParameter(final JaxrsServerConfig config, final String contextName,
-                                            final AttributeDefinition attribute, final OperationContext context,
-                                            final ModelNode model, final Function<ModelNode, String> valueMapper) throws OperationFailedException {
-        if (model.hasDefined(attribute.getName())) {
-            final String name = contextName == null ? attribute.getXmlName().replace('-', '.') : contextName;
-            addContextParameter(config, name, valueMapper.apply(attribute.resolveModelAttribute(context, model)));
-        }
-    }
-
-    private static void addContextParameter(final JaxrsServerConfig config, final String name, final String value) {
-        config.putContextParameter(name, value);
     }
 }

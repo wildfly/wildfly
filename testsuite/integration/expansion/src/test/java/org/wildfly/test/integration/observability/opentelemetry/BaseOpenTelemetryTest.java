@@ -55,7 +55,7 @@ public abstract class BaseOpenTelemetryTest {
     }
 
     protected String getDeploymentUrl(String deploymentName) throws MalformedURLException {
-        return TestSuiteEnvironment.getHttpUrl() + "/" + deploymentName + "/";
+        return TestSuiteEnvironment.getHttpUrl() + "/" + deploymentName;
     }
 
     protected void makeRequests(URL url, int count, int expectedStatus) throws URISyntaxException {

@@ -65,7 +65,7 @@ public class ContextPropagationTestCase extends BaseOpenTelemetryTest {
     @Order(2)
     public void testContextPropagation() throws InterruptedException, MalformedURLException {
         try (Client client = ClientBuilder.newClient()) {
-            Response response = client.target(getDeploymentUrl(DEPLOYMENT_SERVICE1) + "contextProp1")
+            Response response = client.target(getDeploymentUrl(DEPLOYMENT_SERVICE1) + "/contextProp1")
                     .request().get();
             Assertions.assertEquals(204, response.getStatus());
 

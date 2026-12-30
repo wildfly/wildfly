@@ -1,0 +1,1 @@
+/subsystem=microprofile-lra-participant:write-attribute(name=lra-coordinator-url,value=${lra.coordinator.url})
