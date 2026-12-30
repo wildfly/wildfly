@@ -19,6 +19,7 @@
         <include name="web-clustering"/>
         <include name="elytron-oidc-client"/>
         <include name="web-console"/>
+        <include name="halop"/>
     </layers>
     <!-- TODO WFLY-15021 Add an undertow-https layer -->
     <feature-group name="undertow-https"/>

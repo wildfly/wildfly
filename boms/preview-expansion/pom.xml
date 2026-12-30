@@ -32,6 +32,7 @@
 
     <properties>
         <version.io.smallrye.smallrye-fault-tolerance>7.1.1</version.io.smallrye.smallrye-fault-tolerance>
+        <version.org.jboss.hal.op>0.6.7</version.org.jboss.hal.op>
     </properties>
 
     <dependencyManagement>
@@ -121,6 +122,31 @@
                 <groupId>io.smallrye</groupId>
                 <artifactId>smallrye-fault-tolerance-core</artifactId>
                 <version>${version.io.smallrye.smallrye-fault-tolerance}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+
+            <!-- halOP (HAL on premise) management console -->
+            <dependency>
+                <groupId>org.jboss.hal</groupId>
+                <artifactId>hal-op</artifactId>
+                <version>${version.org.jboss.hal.op}</version>
+                <classifier>feature-pack-resources</classifier>
+                <exclusions>
+                    <exclusion>
+                        <groupId>*</groupId>
+                        <artifactId>*</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+            <dependency>
+                <groupId>org.jboss.hal</groupId>
+                <artifactId>hal-op-subsystem</artifactId>
+                <version>${version.org.jboss.hal.op}</version>
                 <exclusions>
                     <exclusion>
                         <groupId>*</groupId>
