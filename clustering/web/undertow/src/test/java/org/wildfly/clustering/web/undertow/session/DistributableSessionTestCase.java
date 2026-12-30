@@ -5,12 +5,15 @@
 package org.wildfly.clustering.web.undertow.session;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.calls;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
@@ -99,6 +102,7 @@ public class DistributableSessionTestCase {
         verifyNoMoreInteractions(this.session, this.metaData, this.session, this.closeTask);
 
         doReturn(true).when(this.session).isValid();
+        doReturn(new HashMap<>()).when(this.session).getContext();
 
         return session;
     }
@@ -195,6 +199,24 @@ public class DistributableSessionTestCase {
 
         verify(this.session).close();
         verifyNoMoreInteractions(this.closeTask);
+    }
+
+    @Test
+    public void isInvalid() {
+        io.undertow.server.session.Session session = this.getSession(Optional.empty());
+
+        assertFalse(session.isInvalid());
+
+        verify(this.session, never()).close();
+        verifyNoInteractions(this.closeTask);
+
+        doReturn(false).when(this.session).isValid();
+
+        assertTrue(session.isInvalid());
+        assertTrue(session.isInvalid());
+
+        verify(this.session).close();
+        verify(this.closeTask, only()).accept(null);
     }
 
     @Test
@@ -640,11 +662,13 @@ public class DistributableSessionTestCase {
         doReturn(statistics).when(this.manager).getStatistics();
         doReturn(recorder).when(statistics).getInactiveSessionRecorder();
 
+        doAnswer(invocation -> doReturn(false).when(this.session).isValid()).when(this.session).invalidate();
+
         InOrder order = inOrder(recorder, this.session, config, this.listener, this.closeTask);
 
         session.invalidate(exchange);
 
-        order.verify(this.session).isValid();
+        order.verify(this.session, calls(1)).isValid();
         order.verify(this.listener).sessionDestroyed(session, exchange, SessionDestroyedReason.INVALIDATED);
         order.verify(this.listener).attributeRemoved(session, attributeName, attributeValue);
         order.verify(recorder).record(this.metaData);
@@ -846,7 +870,7 @@ public class DistributableSessionTestCase {
 
         assertThrows(IllegalStateException.class, () -> session.changeSessionId(exchange, config));
 
-        verify(this.session).isValid();
+        verify(this.session, atLeastOnce()).isValid();
         verify(this.session).close();
         verify(this.closeTask, only()).accept(exchange);
 

@@ -9,16 +9,11 @@ import io.undertow.server.session.SessionConfig;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.wildfly.clustering.function.Consumer;
-import org.wildfly.clustering.function.UnaryOperator;
-import org.wildfly.clustering.server.util.BlockingReference;
-import org.wildfly.clustering.session.ImmutableSession;
 import org.wildfly.clustering.session.Session;
-import org.wildfly.clustering.session.SessionManager;
-import org.wildfly.clustering.session.SessionMetaData;
 import org.wildfly.clustering.web.undertow.logging.UndertowClusteringLogger;
 
 /**
@@ -27,51 +22,55 @@ import org.wildfly.clustering.web.undertow.logging.UndertowClusteringLogger;
  */
 public class DistributableSession extends AbstractDistributableSession {
     private final UndertowSessionManager manager;
-    private final AtomicReference<Consumer<HttpServerExchange>> closeTask;
+    private final Consumer<HttpServerExchange> closeTask;
     private final Instant startTime;
-    private final BlockingReference<Session<Map<String, Object>>> reference;
+    private final RelocatableSession session;
 
     public DistributableSession(UndertowSessionManager manager, Session<Map<String, Object>> session, Consumer<HttpServerExchange> closeTask) {
-        this(manager, BlockingReference.of(session), closeTask, session.getMetaData().getLastAccessStartTime().isEmpty() ? session.getMetaData().getCreationTime() : Instant.now());
+        this(manager, new RelocatableSession(manager, session), closeTask, session.getMetaData().getLastAccessStartTime().isEmpty() ? session.getMetaData().getCreationTime() : Instant.now());
     }
 
-    private DistributableSession(UndertowSessionManager manager, BlockingReference<Session<Map<String, Object>>> reference, Consumer<HttpServerExchange> closeTask, Instant startTime) {
-        super(manager, reference);
+    private DistributableSession(UndertowSessionManager manager, RelocatableSession session, Consumer<HttpServerExchange> closeTask, Instant startTime) {
+        super(manager, session);
         this.manager = manager;
-        this.reference = reference;
-        this.closeTask = new AtomicReference<>(closeTask);
+        this.session = session;
+        this.closeTask = closeTask;
         this.startTime = startTime;
     }
 
     @Override
+    public boolean isValid() {
+        if (this.session.isValid()) return true;
+        // Undertow does not trigger requestDone(...) for invalid sessions
+        this.close(null);
+        return false;
+    }
+
+    @Override
     public void requestDone(HttpServerExchange exchange) {
-        // Guard against duplicate calls
-        Consumer<HttpServerExchange> closeTask = this.closeTask.getAndSet(null);
-        if (closeTask != null) {
-            try {
-                this.reference.getReader().read(completeSession -> {
-                    // Session must be closed, even if invalid
-                    try (Session<?> session = completeSession) {
-                        if (session.isValid()) {
-                            // According to §7.6 of the servlet specification:
-                            // The session is considered to be accessed when a request that is part of the session is first handled by the servlet container.
-                            session.getMetaData().setLastAccess(this.startTime, Instant.now());
-                        }
-                    } catch (Throwable e) {
-                        // Don't propagate exceptions at the stage, since response was already committed
-                        UndertowClusteringLogger.ROOT_LOGGER.warn(e.getLocalizedMessage(), e);
-                    }
-                });
+        this.session.close(completeSession -> {
+            // Session must be closed, even if invalid
+            try (Session<?> session = completeSession) {
+                if (session.isValid()) {
+                    // According to §7.6 of the servlet specification:
+                    // The session is considered to be accessed when a request that is part of the session is first handled by the servlet container.
+                    session.getMetaData().setLastAccess(this.startTime, Instant.now());
+                }
+            } catch (Throwable e) {
+                // Don't propagate exceptions at the stage, since response was already committed
+                UndertowClusteringLogger.ROOT_LOGGER.warn(e.getLocalizedMessage(), e);
             } finally {
-                closeTask.accept(exchange);
+                this.closeTask.accept(exchange);
             }
-        }
+        });
     }
 
     @Override
     public void invalidate(HttpServerExchange exchange) {
         try {
             super.invalidate(exchange);
+            // A concurrent request can change the session identifier while listeners are notified
+            this.session.invalidate();
         } finally {
             // Undertow does not trigger requestDone(...) for invalidated sessions
             // Therefore session must be closed here
@@ -81,44 +80,17 @@ public class DistributableSession extends AbstractDistributableSession {
 
     @Override
     public String changeSessionId(HttpServerExchange exchange, SessionConfig config) {
-        SessionManager<Map<String, Object>> manager = this.manager.getSessionManager();
-        String newId = manager.getIdentifierFactory().get();
-        // Capture old session ID, required by listener
-        AtomicReference<String> oldId = new AtomicReference<>();
-        String currentId = this.reference.getWriter(ImmutableSession.VALID).updateAndGet(new UnaryOperator<>() {
-            @Override
-            public Session<Map<String, Object>> apply(Session<Map<String, Object>> currentSession) {
-                oldId.setPlain(currentSession.getId());
-                SessionMetaData currentMetaData = currentSession.getMetaData();
-                Map<String, Object> currentAttributes = currentSession.getAttributes();
-                Session<Map<String, Object>> newSession = manager.createSession(newId);
-                try {
-                    newSession.getAttributes().putAll(currentAttributes);
-                    SessionMetaData newMetaData = newSession.getMetaData();
-                    currentMetaData.getMaxIdle().ifPresent(newMetaData::setMaxIdle);
-                    currentMetaData.getLastAccess().ifPresent(newMetaData::setLastAccess);
-                    newSession.getContext().putAll(currentSession.getContext());
-                    currentSession.invalidate();
-                    return newSession;
-                } catch (RuntimeException | Error e) {
-                    newSession.invalidate();
-                    throw e;
-                } finally {
-                    Consumer.close().accept(newSession.isValid() ? currentSession : newSession);
-                }
-            }
-        }).getId();
-        if (currentId.equals(newId)) {
-            // Implies that write operation was successful
-            config.setSessionId(exchange, newId);
-
-            this.manager.getSessionListeners().sessionIdChanged(this, oldId.getPlain());
-        } else {
-            // Implies that session was not valid
+        String newId = this.manager.getSessionManager().getIdentifierFactory().get();
+        Optional<String> oldId = this.session.changeId(newId);
+        if (oldId.isEmpty()) {
+            String currentId = this.getId();
             this.close(exchange);
             throw UndertowClusteringLogger.ROOT_LOGGER.sessionIsInvalid(currentId);
         }
-        return currentId;
+        config.setSessionId(exchange, newId);
+
+        this.manager.getSessionListeners().sessionIdChanged(this, oldId.get());
+        return newId;
     }
 
     @Override
@@ -202,14 +174,13 @@ public class DistributableSession extends AbstractDistributableSession {
     }
 
     private void close(HttpServerExchange exchange) {
-        Consumer<HttpServerExchange> closeTask = this.closeTask.getAndSet(null);
-        if (closeTask != null) {
+        this.session.close(session -> {
             try {
-                this.reference.getReader().read(Consumer.close());
+                Consumer.close().accept(session);
             } finally {
                 // Ensure close task is run
-                closeTask.accept(exchange);
+                this.closeTask.accept(exchange);
             }
-        }
+        });
     }
 }

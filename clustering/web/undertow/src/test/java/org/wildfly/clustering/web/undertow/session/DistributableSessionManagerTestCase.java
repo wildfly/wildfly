@@ -9,9 +9,13 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -255,6 +259,83 @@ public class DistributableSessionManagerTestCase {
 
         verifyNoInteractions(this.statistics);
         verify(session).close();
+    }
+
+    @Test
+    public void getSessionInvalidatedByConcurrentRequest() {
+        HttpServerExchange exchange = new HttpServerExchange(null);
+        SessionConfig config = mock(SessionConfig.class);
+        Session<Map<String, Object>> session = mock(Session.class);
+        SessionMetaData metaData = mock(SessionMetaData.class);
+        String sessionId = "session";
+
+        when(config.findSessionId(exchange)).thenReturn(sessionId);
+        when(this.manager.findSession(sessionId)).thenReturn(session, (Session<Map<String, Object>>) null);
+        when(session.getId()).thenReturn(sessionId);
+        when(session.isValid()).thenReturn(true);
+        when(session.getMetaData()).thenReturn(metaData);
+        when(session.getContext()).thenReturn(Map.of());
+        when(metaData.getLastAccessTime()).thenReturn(Optional.of(Instant.now()));
+
+        io.undertow.server.session.Session sessionAdapter = this.adapter.getSession(exchange, config);
+
+        assertNotNull(sessionAdapter);
+        assertSame(sessionAdapter, this.adapter.getSession(exchange, config));
+
+        when(session.isValid()).thenReturn(false);
+
+        // Undertow detects an invalid session this way
+        assertTrue(sessionAdapter.isInvalid());
+        assertNull(this.adapter.getSession(exchange, config));
+
+        verify(session).close();
+
+        String newSessionId = "new";
+        Session<Map<String, Object>> newSession = mock(Session.class);
+        when(this.identifierFactory.get()).thenReturn(newSessionId);
+        when(this.manager.createSession(newSessionId)).thenReturn(newSession);
+        when(newSession.getId()).thenReturn(newSessionId);
+        when(newSession.isValid()).thenReturn(true);
+        when(newSession.getMetaData()).thenReturn(metaData);
+
+        io.undertow.server.session.Session newSessionAdapter = this.adapter.createSession(exchange, config);
+
+        assertSame(newSessionAdapter, this.adapter.getSession(exchange, config));
+    }
+
+    @Test(timeout = 10000)
+    public void getSessionFromListenerDuringConcurrentInvalidate() {
+        HttpServerExchange exchange = new HttpServerExchange(null);
+        HttpServerExchange concurrentExchange = new HttpServerExchange(null);
+        SessionConfig config = mock(SessionConfig.class);
+        Session<Map<String, Object>> session = mock(Session.class);
+        SessionMetaData metaData = mock(SessionMetaData.class);
+        String sessionId = "session";
+
+        when(config.findSessionId(any())).thenReturn(sessionId);
+        when(this.manager.findSession(sessionId)).thenReturn(session, session, (Session<Map<String, Object>>) null);
+        when(session.getId()).thenReturn(sessionId);
+        when(session.isValid()).thenReturn(true);
+        when(session.getMetaData()).thenReturn(metaData);
+        when(session.getAttributes()).thenReturn(Map.of());
+        when(session.getContext()).thenReturn(Map.of());
+        when(metaData.getLastAccessTime()).thenReturn(Optional.of(Instant.now()));
+        when(this.statistics.getInactiveSessionRecorder()).thenReturn(mock(Recordable.class));
+        doAnswer(invocation -> doReturn(false).when(session).isValid()).when(session).invalidate();
+
+        io.undertow.server.session.Session sessionAdapter = this.adapter.getSession(exchange, config);
+        io.undertow.server.session.Session concurrentSessionAdapter = this.adapter.getSession(concurrentExchange, config);
+
+        doAnswer(invocation -> {
+            concurrentSessionAdapter.invalidate(concurrentExchange);
+            assertTrue(sessionAdapter.isInvalid());
+            assertNull(this.adapter.getSession(exchange, config));
+            return null;
+        }).when(this.listener).sessionDestroyed(any(), same(exchange), any());
+
+        sessionAdapter.invalidate(exchange);
+
+        verify(session, times(2)).close();
     }
 
     @Test

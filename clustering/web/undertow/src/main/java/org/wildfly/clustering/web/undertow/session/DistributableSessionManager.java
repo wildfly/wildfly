@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.StampedLock;
 
 import io.undertow.UndertowMessages;
@@ -112,7 +113,7 @@ public class DistributableSessionManager implements UndertowSessionManager {
         this.manager.stop();
     }
 
-    private Consumer<HttpServerExchange> getSessionCloseTask() {
+    private Consumer<HttpServerExchange> getSessionCloseTask(HttpServerExchange exchange) {
         StampedLock lock = this.lifecycleLock;
         long stamp = lock.tryReadLock();
         if (!StampedLock.isReadLockStamp(stamp)) {
@@ -120,9 +121,10 @@ public class DistributableSessionManager implements UndertowSessionManager {
         }
         AttachmentKey<DetachableSession> key = this.key;
         AtomicLong stampRef = new AtomicLong(stamp);
+        AtomicReference<HttpServerExchange> exchangeRef = new AtomicReference<>(exchange);
         return new Consumer<>() {
             @Override
-            public void accept(HttpServerExchange exchange) {
+            public void accept(HttpServerExchange ignored) {
                 try {
                     // Ensure we only unlock once.
                     long stamp = stampRef.getAndSet(0L);
@@ -130,8 +132,10 @@ public class DistributableSessionManager implements UndertowSessionManager {
                         lock.unlockRead(stamp);
                     }
                 } finally {
-                    if (exchange != null) {
-                        exchange.removeAttachment(key);
+                    // Session can be closed without an exchange, e.g. when it was invalidated by a concurrent request
+                    HttpServerExchange requestExchange = exchangeRef.getAndSet(null);
+                    if (requestExchange != null) {
+                        requestExchange.removeAttachment(key);
                     }
                 }
             }
@@ -172,7 +176,7 @@ public class DistributableSessionManager implements UndertowSessionManager {
         if (config == null) {
             throw UndertowMessages.MESSAGES.couldNotFindSessionCookieConfig();
         }
-        Consumer<HttpServerExchange> closeTask = this.getSessionCloseTask();
+        Consumer<HttpServerExchange> closeTask = this.getSessionCloseTask(exchange);
         try {
             Session<Map<String, Object>> session = sessionFactory.apply(config, exchange);
             try {
