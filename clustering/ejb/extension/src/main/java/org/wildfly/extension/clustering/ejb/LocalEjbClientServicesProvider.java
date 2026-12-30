@@ -10,14 +10,16 @@ import org.jboss.as.network.ClientMapping;
 import org.jboss.msc.service.ServiceName;
 import org.wildfly.clustering.ejb.remote.EjbClientServicesProvider;
 import org.wildfly.clustering.server.local.LocalGroup;
-import org.wildfly.clustering.server.local.provider.DefaultLocalServiceProviderRegistrar;
 import org.wildfly.clustering.server.local.registry.LocalRegistry;
+import org.wildfly.clustering.server.service.BinaryServiceConfiguration;
 import org.wildfly.clustering.server.service.ClusteringServiceDescriptor;
+import org.wildfly.clustering.server.service.FilteredBinaryServiceInstallerProvider;
 import org.wildfly.service.BlockingLifecycle;
 import org.wildfly.subsystem.service.ServiceDependency;
 import org.wildfly.subsystem.service.ServiceInstaller;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * A local provider of services providing a client-mappings registry.
@@ -39,11 +41,10 @@ public enum LocalEjbClientServicesProvider implements EjbClientServicesProvider 
     }
 
     @Override
-    public ServiceInstaller getModuleProviderRegistrarServiceInstaller(ServiceName name) {
-        return ServiceInstaller.BlockingBuilder.of(getLocalGroup().map(DefaultLocalServiceProviderRegistrar::new))
-                .provides(name)
-                .withLifecycle(BlockingLifecycle.autoClose())
-                .build();
+    public Iterable<ServiceInstaller> getModuleProviderRegistrarServiceInstallers(ServiceName name) {
+        BinaryServiceConfiguration configuration = BinaryServiceConfiguration.of(LocalGroup.NAME, "module-availability");
+        ServiceInstaller installer = new FilteredBinaryServiceInstallerProvider(Set.of(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR)).apply(configuration).iterator().next();
+        return List.of(installer, ServiceInstaller.BlockingBuilder.of(configuration.getServiceDependency(ClusteringServiceDescriptor.SERVICE_PROVIDER_REGISTRAR)).provides(name).build());
     }
 
     private static ServiceDependency<LocalGroup> getLocalGroup() {

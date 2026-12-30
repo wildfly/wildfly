@@ -4,10 +4,10 @@
  */
 package org.jboss.as.ejb3.deployment;
 
-import java.util.Set;
-
 import org.jboss.ejb.client.EJBModuleIdentifier;
 import org.wildfly.clustering.server.GroupMember;
+import org.wildfly.clustering.server.Registration;
+import org.wildfly.clustering.server.provider.ServiceProviderRegistry;
 
 /**
  * A ModuleAvailabilityRegistrar which manages a view of deployed modules across the cluster.
@@ -17,31 +17,17 @@ import org.wildfly.clustering.server.GroupMember;
  * @author Paul Ferraro
  * @author Richard Achmatowicz
  */
-public interface ModuleAvailabilityRegistrar {
-
-    /*
-     * Returns the modules currently deployed in the cluster.
-     */
-    Set<EJBModuleIdentifier> getServices();
-
-    /*
-     * Returns the providers (nodes) for a given deployed module in the cluster.
-     */
-    Set<GroupMember> getProviders(EJBModuleIdentifier service);
+public interface ModuleAvailabilityRegistrar extends ServiceProviderRegistry<EJBModuleIdentifier, GroupMember> {
 
     /*
      * Returns the local provider corresponding to this instance.
      */
-    GroupMember getLocalMember();
+    default GroupMember getLocalMember() {
+        return this.getGroup().getLocalMember();
+    }
 
     /*
-     * Adds a ModuleAvailabilityRegistrarListener to receive callbacks on module availability-related events.
+     * Registers a ModuleAvailabilityRegistrarListener to receive callbacks on module availability-related events.
      */
-    void addListener(ModuleAvailabilityRegistrarListener listener);
-
-    /*
-     * Removes a ModuleAvailabilityRegistrarListener from receiving callbacks on module availability-related events.
-     */
-    void removeListener(ModuleAvailabilityRegistrarListener listener);
+    Registration register(ModuleAvailabilityRegistrarListener listener);
 }
-

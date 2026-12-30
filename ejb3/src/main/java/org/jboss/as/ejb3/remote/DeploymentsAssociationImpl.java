@@ -477,8 +477,7 @@ final class DeploymentsAssociationImpl implements Association, AutoCloseable {
                 }
             }
         };
-        moduleAvailabilityRegistrar.addListener(listener);
-        return () -> moduleAvailabilityRegistrar.removeListener(listener);
+        return this.moduleAvailabilityRegistrar.register(listener)::close;
     }
 
     private EjbDeploymentInformation findEJB(final String appName, final String moduleName, final String distinctName, final String beanName) {

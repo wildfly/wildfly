@@ -5,13 +5,13 @@
 
 package org.jboss.as.test.clustering.cluster.provider;
 
-import static org.junit.jupiter.api.Assertions.*;
-
-import java.util.Collection;
+import static org.assertj.core.api.Assertions.*;
 
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.container.test.api.TargetsContainer;
 import org.jboss.arquillian.junit5.ArquillianExtension;
+import org.jboss.as.arquillian.api.ContainerResource;
+import org.jboss.as.arquillian.container.ManagementClient;
 import org.jboss.as.test.clustering.cluster.AbstractClusteringTestCase;
 import org.jboss.as.test.clustering.cluster.provider.bean.ServiceProviderRetriever;
 import org.jboss.as.test.clustering.cluster.provider.bean.ServiceProviderRetrieverBean;
@@ -19,6 +19,7 @@ import org.jboss.as.test.clustering.cluster.provider.bean.legacy.LegacyServicePr
 import org.jboss.as.test.clustering.ejb.EJBDirectory;
 import org.jboss.as.test.clustering.ejb.RemoteEJBDirectory;
 import org.jboss.as.test.shared.PermissionUtils;
+import org.jboss.as.test.shared.ServerOperation;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
@@ -51,49 +52,46 @@ public class ServiceProviderRegistrationTestCase extends AbstractClusteringTestC
     }
 
     @Test
-    void test() throws Exception {
-        this.test(ServiceProviderRetrieverBean.class);
+    void test(@ContainerResource(NODE_1) ManagementClient client1, @ContainerResource(NODE_2) ManagementClient client2) throws Exception {
+        this.test(client1, client2, ServiceProviderRetrieverBean.class);
     }
 
     @Test
-    void legacy() throws Exception {
-        this.test(LegacyServiceProviderRetrieverBean.class);
+    void legacy(@ContainerResource(NODE_1) ManagementClient client1, @ContainerResource(NODE_2) ManagementClient client2) throws Exception {
+        this.test(client1, client2, LegacyServiceProviderRetrieverBean.class);
     }
 
-    public void test(Class<? extends ServiceProviderRetriever> beanClass) throws Exception {
+    public void test(ManagementClient client1, ManagementClient client2, Class<? extends ServiceProviderRetriever> beanClass) throws Exception {
         try (EJBDirectory directory = new RemoteEJBDirectory(MODULE_NAME)) {
             ServiceProviderRetriever bean = directory.lookupStateless(beanClass, ServiceProviderRetriever.class);
 
-            Collection<String> names = bean.getProviders();
-            assertEquals(2, names.size());
-            assertTrue(names.contains(NODE_1), names.toString());
-            assertTrue(names.contains(NODE_2), names.toString());
+            assertThat(bean.getProviders()).containsExactlyInAnyOrder(NODE_1, NODE_2);
 
             undeploy(DEPLOYMENT_1);
 
-            names = bean.getProviders();
-            assertEquals(1, names.size());
-            assertTrue(names.contains(NODE_2));
+            assertThat(bean.getProviders()).containsExactly(NODE_2);
 
             deploy(DEPLOYMENT_1);
 
-            names = bean.getProviders();
-            assertEquals(2, names.size());
-            assertTrue(names.contains(NODE_1));
-            assertTrue(names.contains(NODE_2));
+            assertThat(bean.getProviders()).containsExactlyInAnyOrder(NODE_1, NODE_2);
 
             stop(NODE_2);
 
-            names = bean.getProviders();
-            assertEquals(1, names.size());
-            assertTrue(names.contains(NODE_1));
+            assertThat(bean.getProviders()).containsExactly(NODE_1);
 
             start(NODE_2);
 
-            names = bean.getProviders();
-            assertEquals(2, names.size());
-            assertTrue(names.contains(NODE_1));
-            assertTrue(names.contains(NODE_2));
+            assertThat(bean.getProviders()).containsExactlyInAnyOrder(NODE_1, NODE_2);
+
+            ServerOperation.SUSPEND.execute(client1);
+
+            try {
+                assertThat(bean.getProviders()).containsExactly(NODE_2);
+            } finally {
+                ServerOperation.RESUME.execute(client1);
+            }
+
+            assertThat(bean.getProviders()).containsExactlyInAnyOrder(NODE_1, NODE_2);
         }
     }
 }
